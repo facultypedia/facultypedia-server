@@ -423,9 +423,8 @@ export const educatorSignupValidation = [
     .matches(/^[6-9]\d{9}$/)
     .withMessage("Please provide a valid 10-digit Indian WhatsApp number"),
   body("bio")
+    .optional({ checkFalsy: true })
     .trim()
-    .notEmpty()
-    .withMessage("Bio is required")
     .isLength({ min: 20, max: 1000 })
     .withMessage("Bio must be between 20 and 1000 characters"),
   body("specialization")
@@ -485,6 +484,7 @@ export const educatorSignupValidation = [
     .isObject()
     .withMessage("Social links must be an object"),
   validateURL("introVideoLink"),
+  validatePayPerHourFee(true),
 ];
 
 export const educatorLoginValidation = [

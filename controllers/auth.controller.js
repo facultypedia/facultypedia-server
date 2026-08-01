@@ -423,6 +423,7 @@ export const signupEducator = async (req, res) => {
       username: preferredUsername,
       profilePicture,
       profilePicturePublicId,
+      payPerHourFee,
     } = req.body;
 
     const normalizedFirstName = normalizeString(firstName);
@@ -547,6 +548,13 @@ export const signupEducator = async (req, res) => {
 
     if (Object.keys(sanitizedSocials).length) {
       educatorData.socials = sanitizedSocials;
+    }
+
+    if (typeof payPerHourFee !== "undefined") {
+      const feeValue = Number(payPerHourFee);
+      educatorData.payPerHourFee = Number.isFinite(feeValue)
+        ? Math.max(0, feeValue)
+        : 0;
     }
 
     const calculatedYOE = calculateYOE(sanitizedWorkExperience);
