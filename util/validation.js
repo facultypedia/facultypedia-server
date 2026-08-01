@@ -221,15 +221,11 @@ export const validateEmail = (isOptional = false) => {
   return validator.notEmpty().withMessage("Email is required");
 };
 
-// Validate password with strong requirements
+// Validate password
 export const validatePassword = (isOptional = false) => {
   const validator = body("password")
     .isLength({ min: 8 })
-    .withMessage("Password must be at least 8 characters long")
-    .matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/)
-    .withMessage(
-      "Password must contain at least one uppercase letter, one lowercase letter, and one number"
-    );
+    .withMessage("Password must be at least 8 characters long");
 
   if (isOptional) {
     return validator.optional();
