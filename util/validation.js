@@ -419,8 +419,8 @@ export const educatorSignupValidation = [
     .matches(/^[6-9]\d{9}$/)
     .withMessage("Please provide a valid 10-digit Indian WhatsApp number"),
   body("bio")
-    .optional({ checkFalsy: true })
     .trim()
+    .optional({ checkFalsy: true })
     .isLength({ min: 20, max: 1000 })
     .withMessage("Bio must be between 20 and 1000 characters"),
   body("specialization")
