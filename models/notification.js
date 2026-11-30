@@ -145,14 +145,6 @@ notificationSchema.statics.markAllAsRead = async function (studentId) {
   );
 };
 
-// Static method to get recent notifications for a student
-notificationSchema.statics.getRecent = function (studentId, limit = 20) {
-  return this.find({ recipient: studentId })
-    .populate("sender", "fullName username profilePicture slug")
-    .sort({ createdAt: -1 })
-    .limit(limit);
-};
-
 // Static method to delete old read notifications (older than 30 days)
 notificationSchema.statics.cleanupOldNotifications = async function () {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -166,12 +158,6 @@ notificationSchema.statics.cleanupOldNotifications = async function () {
 notificationSchema.methods.markAsRead = function () {
   this.isRead = true;
   this.readAt = new Date();
-  return this.save();
-};
-
-// Method to mark notification as delivered
-notificationSchema.methods.markAsDelivered = function () {
-  this.deliveredAt = new Date();
   return this.save();
 };
 

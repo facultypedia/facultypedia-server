@@ -42,7 +42,7 @@ const requestFields = (client, uri, fields) =>
     });
   });
 
-export const uploadVideoToVimeo = (filePath, { name, description } = {}) => {
+const uploadVideoToVimeo = (filePath, { name, description } = {}) => {
   const client = createClient();
 
   return new Promise((resolve, reject) => {
@@ -88,15 +88,3 @@ export const uploadVideoAndResolve = async (filePath, meta = {}) => {
 
 export const isVimeoEmbedUrl = (value = "") =>
   /^https?:\/\/player\.vimeo\.com\/video\/\d+(?:[/?#].*)?$/i.test(value.trim());
-
-export const ensureVimeoEmbedUrl = (value = "") => {
-  if (!isVimeoEmbedUrl(value)) {
-    throw new Error(
-      "Intro video must be a Vimeo embed URL (https://player.vimeo.com/video/{id})"
-    );
-  }
-  return value;
-};
-
-export const deriveEmbedFromUriOrLink = (uri, link) =>
-  buildEmbedUrl({ uri, link });

@@ -5,6 +5,7 @@ import { validationResult } from "express-validator";
 import notificationService from "../services/notification.service.js";
 import { getVimeoStatus, uploadVideoAndResolve } from "../util/vimeo.js";
 import { generateUniqueSlug } from "../util/slugHelper.js";
+import { escapeRegex } from "../util/regex.js";
 
 // Create a new webinar
 export const createWebinar = async (req, res) => {
@@ -149,12 +150,16 @@ export const getAllWebinars = async (req, res) => {
     }
 
     // Only show content from active (non-disabled) educators
-    const activeEducatorIds = await Educator.find({ status: "active" }).distinct("_id");
     if (educatorID) {
-      const isActive = activeEducatorIds.some((id) => id.toString() === String(educatorID));
-      filter.educatorID = isActive ? educatorID : { $in: [] };
+      const educatorIsActive =
+        typeof educatorID === "string" &&
+        /^[0-9a-f]{24}$/.test(educatorID) &&
+        Boolean(await Educator.exists({ _id: educatorID, status: "active" }));
+      filter.educatorID = educatorIsActive ? educatorID : { $in: [] };
     } else {
-      filter.educatorID = { $in: activeEducatorIds };
+      filter.educatorID = {
+        $in: await Educator.find({ status: "active" }).distinct("_id"),
+      };
     }
 
     if (upcoming === "true") {
@@ -163,27 +168,29 @@ export const getAllWebinars = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
     // Calculate pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Get webinars with population
-    const webinars = await Webinar.find(filter)
-      .populate(
-        "educatorID",
-        "fullName firstName lastName username email profilePicture image"
-      )
-      .populate("studentEnrolled", "name email")
-      .sort({ timing: 1 })
-      .skip(skip)
-      .limit(parseInt(limit));
+    const [webinars, totalWebinars] = await Promise.all([
+      // Get webinars with population
+      Webinar.find(filter)
+        .populate(
+          "educatorID",
+          "fullName firstName lastName username email profilePicture image"
+        )
+        .populate("studentEnrolled", "name email")
+        .sort({ timing: 1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
 
-    // Get total count for pagination
-    const totalWebinars = await Webinar.countDocuments(filter);
+      // Get total count for pagination
+      Webinar.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalWebinars / parseInt(limit));
 
     res.status(200).json({
@@ -496,16 +503,17 @@ export const getWebinarsByEducator = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const webinars = await Webinar.findByEducator(educatorId)
-      .populate("studentEnrolled", "name email")
-      .sort({ timing: 1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalWebinars = await Webinar.countDocuments({
-      educatorID: educatorId,
-      isActive: true,
-    });
+    const [webinars, totalWebinars] = await Promise.all([
+      Webinar.findByEducator(educatorId)
+        .populate("studentEnrolled", "name email")
+        .sort({ timing: 1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Webinar.countDocuments({
+        educatorID: educatorId,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       success: true,

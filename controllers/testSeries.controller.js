@@ -6,6 +6,7 @@ import notificationService from "../services/notification.service.js";
 import Educator from "../models/educator.js";
 import { processGenericImageUpload } from "../config/imagekit.js";
 import { generateUniqueSlug } from "../util/slugHelper.js";
+import { escapeRegex } from "../util/regex.js";
 
 // ==================== CRUD Operations ====================
 
@@ -136,10 +137,6 @@ export const getAllTestSeries = async (req, res) => {
 
     const query = { isActive: true };
 
-    // Only show content from active (non-disabled) educators
-    const activeEducatorIds = await Educator.find({ status: "active" }).distinct("_id");
-    query.educatorId = { $in: activeEducatorIds };
-
     // Apply filters
     if (specialization) {
       query.specialization = { $in: [specialization] };
@@ -167,6 +164,11 @@ export const getAllTestSeries = async (req, res) => {
 
     if (educatorId) {
       query.educatorId = educatorId;
+    } else {
+      // Only show content from active (non-disabled) educators
+      query.educatorId = {
+        $in: await Educator.find({ status: "active" }).distinct("_id"),
+      };
     }
 
     // Search functionality
@@ -177,14 +179,15 @@ export const getAllTestSeries = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const sortOptions = { [sortBy]: sortOrder === "asc" ? 1 : -1 };
 
-    const testSeries = await TestSeries.find(query)
-      .populate("educatorId", "fullName username email profilePicture")
-      .populate("courseId", "title slug")
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await TestSeries.countDocuments(query);
+    const [testSeries, total] = await Promise.all([
+      TestSeries.find(query)
+        .populate("educatorId", "fullName username email profilePicture")
+        .populate("courseId", "title slug")
+        .sort(sortOptions)
+        .skip(skip)
+        .limit(parseInt(limit)),
+      TestSeries.countDocuments(query),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -390,15 +393,16 @@ export const getTestSeriesByEducator = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.findByEducator(educatorId)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ createdAt: -1 });
-
-    const total = await TestSeries.countDocuments({
-      educatorId: educatorId,
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.findByEducator(educatorId)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ createdAt: -1 }),
+      TestSeries.countDocuments({
+        educatorId: educatorId,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -427,16 +431,17 @@ export const getTestSeriesBySpecialization = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.findBySpecialization(specialization)
-      .populate("educatorId", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await TestSeries.countDocuments({
-      specialization: specialization,
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.findBySpecialization(specialization)
+        .populate("educatorId", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      TestSeries.countDocuments({
+        specialization: specialization,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -465,16 +470,17 @@ export const getTestSeriesBySubject = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.findBySubject(subject)
-      .populate("educatorId", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await TestSeries.countDocuments({
-      subject: subject,
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.findBySubject(subject)
+        .populate("educatorId", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      TestSeries.countDocuments({
+        subject: subject,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -503,16 +509,17 @@ export const getTestSeriesByRating = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.findByMinRating(parseFloat(minRating))
-      .populate("educatorId", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await TestSeries.countDocuments({
-      rating: { $gte: parseFloat(minRating) },
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.findByMinRating(parseFloat(minRating))
+        .populate("educatorId", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      TestSeries.countDocuments({
+        rating: { $gte: parseFloat(minRating) },
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -540,19 +547,20 @@ export const searchTestSeriesByTitle = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.find({
-      title: { $regex: title, $options: "i" },
-      isActive: true,
-    })
-      .populate("educatorId", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await TestSeries.countDocuments({
-      title: { $regex: title, $options: "i" },
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.find({
+        title: { $regex: escapeRegex(title), $options: "i" },
+        isActive: true,
+      })
+        .populate("educatorId", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      TestSeries.countDocuments({
+        title: { $regex: escapeRegex(title), $options: "i" },
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -581,17 +589,18 @@ export const getTestSeriesByCourse = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const testSeries = await TestSeries.findByCourse(courseId)
-      .populate("educatorId", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ createdAt: -1 });
-
-    const total = await TestSeries.countDocuments({
-      courseId: courseId,
-      isCourseSpecific: true,
-      isActive: true,
-    });
+    const [testSeries, total] = await Promise.all([
+      TestSeries.findByCourse(courseId)
+        .populate("educatorId", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ createdAt: -1 }),
+      TestSeries.countDocuments({
+        courseId: courseId,
+        isCourseSpecific: true,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       testSeries,
@@ -766,13 +775,15 @@ export const bulkAddTests = async (req, res) => {
       });
     }
 
-    const testSeries = await TestSeries.findOne({ _id: id, isActive: true });
+    const testSeries = await TestSeries.findOne({ _id: id, isActive: true })
+      .select("tests")
+      .lean();
 
     if (!testSeries) {
       return res.status(404).json({ message: "Test series not found" });
     }
 
-    const initialCount = testSeries.tests.length;
+    const initialCount = (testSeries.tests || []).length;
 
     // Use $addToSet to avoid duplicates
     const updatedTestSeries = await TestSeries.findOneAndUpdate(
@@ -815,13 +826,15 @@ export const bulkRemoveTests = async (req, res) => {
       });
     }
 
-    const testSeries = await TestSeries.findOne({ _id: id, isActive: true });
+    const testSeries = await TestSeries.findOne({ _id: id, isActive: true })
+      .select("tests")
+      .lean();
 
     if (!testSeries) {
       return res.status(404).json({ message: "Test series not found" });
     }
 
-    const initialCount = testSeries.tests.length;
+    const initialCount = (testSeries.tests || []).length;
 
     // Use $pull with $in to remove multiple tests
     const updatedTestSeries = await TestSeries.findOneAndUpdate(
@@ -927,68 +940,78 @@ export const getTestSeriesStatistics = async (req, res) => {
 // Get overall platform statistics
 export const getOverallStatistics = async (req, res) => {
   try {
-    const totalTestSeries = await TestSeries.countDocuments({ isActive: true });
+    const [
+      totalTestSeries,
+      specializationStats,
+      subjectStats,
+      topRatedTestSeries,
+      mostEnrolledTestSeries,
+      courseSpecificCount,
+      standaloneCount,
+    ] = await Promise.all([
+      TestSeries.countDocuments({ isActive: true }),
 
-    // Statistics by specialization
-    const specializationStats = await TestSeries.aggregate([
-      { $match: { isActive: true } },
-      { $unwind: "$specialization" },
-      {
-        $group: {
-          _id: "$specialization",
-          count: { $sum: 1 },
-          avgRating: { $avg: "$rating" },
-          totalEnrolled: { $sum: { $size: "$enrolledStudents" } },
-          avgPrice: { $avg: "$price" },
+      // Statistics by specialization
+      TestSeries.aggregate([
+        { $match: { isActive: true } },
+        { $unwind: "$specialization" },
+        {
+          $group: {
+            _id: "$specialization",
+            count: { $sum: 1 },
+            avgRating: { $avg: "$rating" },
+            totalEnrolled: { $sum: { $size: "$enrolledStudents" } },
+            avgPrice: { $avg: "$price" },
+          },
         },
-      },
-    ]);
+      ]),
 
-    // Statistics by subject
-    const subjectStats = await TestSeries.aggregate([
-      { $match: { isActive: true } },
-      { $unwind: "$subject" },
-      {
-        $group: {
-          _id: "$subject",
-          count: { $sum: 1 },
-          avgRating: { $avg: "$rating" },
+      // Statistics by subject
+      TestSeries.aggregate([
+        { $match: { isActive: true } },
+        { $unwind: "$subject" },
+        {
+          $group: {
+            _id: "$subject",
+            count: { $sum: 1 },
+            avgRating: { $avg: "$rating" },
+          },
         },
-      },
-    ]);
+      ]),
 
-    // Top rated test series
-    const topRatedTestSeries = await TestSeries.find({ isActive: true })
-      .sort({ rating: -1, ratingCount: -1 })
-      .limit(10)
-      .select("title rating ratingCount educatorId price")
-      .populate("educatorId", "fullName username");
+      // Top rated test series
+      TestSeries.find({ isActive: true })
+        .sort({ rating: -1, ratingCount: -1 })
+        .limit(10)
+        .select("title rating ratingCount educatorId price")
+        .populate("educatorId", "fullName username"),
 
-    // Most enrolled test series
-    const mostEnrolledTestSeries = await TestSeries.aggregate([
-      { $match: { isActive: true } },
-      {
-        $project: {
-          title: 1,
-          educatorId: 1,
-          enrolledCount: { $size: "$enrolledStudents" },
-          price: 1,
+      // Most enrolled test series
+      TestSeries.aggregate([
+        { $match: { isActive: true } },
+        {
+          $project: {
+            title: 1,
+            educatorId: 1,
+            enrolledCount: { $size: "$enrolledStudents" },
+            price: 1,
+          },
         },
-      },
-      { $sort: { enrolledCount: -1 } },
-      { $limit: 10 },
+        { $sort: { enrolledCount: -1 } },
+        { $limit: 10 },
+      ]),
+
+      // Course-specific vs standalone
+      TestSeries.countDocuments({
+        isCourseSpecific: true,
+        isActive: true,
+      }),
+
+      TestSeries.countDocuments({
+        isCourseSpecific: false,
+        isActive: true,
+      }),
     ]);
-
-    // Course-specific vs standalone
-    const courseSpecificCount = await TestSeries.countDocuments({
-      isCourseSpecific: true,
-      isActive: true,
-    });
-
-    const standaloneCount = await TestSeries.countDocuments({
-      isCourseSpecific: false,
-      isActive: true,
-    });
 
     res.status(200).json({
       totalTestSeries,
@@ -1028,11 +1051,6 @@ export const bulkCreateTestSeries = async (req, res) => {
       const raw = seriesInput[index] || {};
 
       try {
-        const slug = (raw.title || "")
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/(^-|-$)/g, "");
-
         const computedSlug = await generateUniqueSlug(TestSeries, raw.title);
 
         const normalizedTests = Array.isArray(raw.tests)

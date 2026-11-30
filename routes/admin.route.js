@@ -38,6 +38,13 @@ import {
 } from "../controllers/revenue.controller.js";
 import { getPaymentHistoryAdmin } from "../controllers/payment.controller.js";
 import { authenticateAdmin } from "../middleware/auth.middleware.js";
+import {
+  listDemoRequests,
+  exportDemoRequests,
+  updateDemoRequestStatus,
+  resendDemoRequestNotification,
+} from "../controllers/demoRequest.controller.js";
+import { updateDemoRequestStatusValidation } from "../util/validation.js";
 import { body, param } from "express-validator";
 
 import {
@@ -493,5 +500,45 @@ router.get("/payouts/monthly-sales", getMonthlySalesSummary);
  * @body    { payoutIds?: string[], month?: number, year?: number }
  */
 router.post("/payouts/bulk-pay", processBulkPayouts);
+
+// ==================== Demo Request (Lead) Routes ====================
+
+/**
+ * @route   GET /api/admin/demo-requests
+ * @desc    List free demo requests with search, filters and pagination
+ * @access  Private (Admin only)
+ * @query   { page?, limit?, search?, status?, courseType?, emailStatus?, educatorId?, from?: YYYY-MM-DD, to?: YYYY-MM-DD }
+ */
+router.get("/demo-requests", listDemoRequests);
+
+/**
+ * @route   GET /api/admin/demo-requests/export
+ * @desc    Export filtered demo requests as CSV (same filters as list)
+ * @access  Private (Admin only)
+ */
+router.get("/demo-requests/export", exportDemoRequests);
+
+/**
+ * @route   PUT /api/admin/demo-requests/:id/status
+ * @desc    Update lead status
+ * @access  Private (Admin only)
+ * @body    { status: "pending" | "contacted" | "scheduled" | "completed" | "cancelled" }
+ */
+router.put(
+  "/demo-requests/:id/status",
+  updateDemoRequestStatusValidation,
+  updateDemoRequestStatus
+);
+
+/**
+ * @route   POST /api/admin/demo-requests/:id/resend-notification
+ * @desc    Retry the admin notification email for a lead
+ * @access  Private (Admin only)
+ */
+router.post(
+  "/demo-requests/:id/resend-notification",
+  [param("id").isMongoId().withMessage("Invalid demo request ID")],
+  resendDemoRequestNotification
+);
 
 export default router;

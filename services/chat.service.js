@@ -1,14 +1,8 @@
+import mongoose from "mongoose";
 import Conversation from "../models/conversation.js";
 import Message from "../models/message.js";
-import Admin from "../models/admin.js";
-import Educator from "../models/educator.js";
 
 class ChatService {
-  constructor() {
-    this.io = null;
-    this.userSockets = new Map(); // Maps userId to socketId
-  }
-
   static instance = null;
 
   static getInstance() {
@@ -16,22 +10,6 @@ class ChatService {
       ChatService.instance = new ChatService();
     }
     return ChatService.instance;
-  }
-
-  setSocketIO(io) {
-    this.io = io;
-  }
-
-  setUserSocket(userId, socketId) {
-    this.userSockets.set(userId.toString(), socketId);
-  }
-
-  removeUserSocket(userId) {
-    this.userSockets.delete(userId.toString());
-  }
-
-  getSocketIdByUserId(userId) {
-    return this.userSockets.get(userId.toString());
   }
 
   // Create or get existing conversation
@@ -115,26 +93,10 @@ class ChatService {
         },
       ]);
 
-      // Deliver message via socket if receiver is online
-      await this.deliverMessage(receiverId, message);
-
       return message;
     } catch (error) {
       console.error("Error sending message:", error);
       throw error;
-    }
-  }
-
-  // Deliver message to online user via socket
-  async deliverMessage(receiverId, message) {
-    if (!this.io) {
-      return;
-    }
-
-    const receiverSocketId = this.getSocketIdByUserId(receiverId.toString());
-
-    if (receiverSocketId) {
-      this.io.to(receiverSocketId).emit("new_message", { message });
     }
   }
 
@@ -163,20 +125,6 @@ class ChatService {
       }
 
       await message.markAsRead();
-
-      // Emit read receipt to sender if online
-      if (this.io) {
-        const senderSocketId = this.getSocketIdByUserId(
-          message.sender.userId.toString()
-        );
-
-        if (senderSocketId) {
-          this.io.to(senderSocketId).emit("message_read", {
-            messageId: message._id,
-            readAt: message.readAt,
-          });
-        }
-      }
 
       return message;
     } catch (error) {
@@ -210,45 +158,31 @@ class ChatService {
     try {
       const conversations = await Conversation.findByUserId(userId, userType);
 
-      // Add unread count for each conversation
-      const conversationsWithUnread = await Promise.all(
-        conversations.map(async (conv) => {
-          const unreadCount = await conv.getUnreadCount(userId);
-          return {
-            ...conv.toObject(),
-            unreadCount,
-          };
-        })
+      // Add unread count for each conversation (single aggregate)
+      const unreadAgg = conversations.length
+        ? await Message.aggregate([
+            {
+              $match: {
+                conversationId: { $in: conversations.map((c) => c._id) },
+                "receiver.userId": new mongoose.Types.ObjectId(String(userId)),
+                isRead: false,
+              },
+            },
+            { $group: { _id: "$conversationId", count: { $sum: 1 } } },
+          ])
+        : [];
+      const unreadMap = new Map(
+        unreadAgg.map((u) => [String(u._id), u.count])
       );
+      const conversationsWithUnread = conversations.map((conv) => ({
+        ...conv.toObject(),
+        unreadCount: unreadMap.get(String(conv._id)) || 0,
+      }));
 
       return conversationsWithUnread;
     } catch (error) {
       console.error("Error fetching user conversations:", error);
       throw error;
-    }
-  }
-
-  // Get the other participant in a conversation
-  getOtherParticipant(conversation, currentUserId) {
-    return conversation.participants.find(
-      (p) => p.userId._id.toString() !== currentUserId.toString()
-    );
-  }
-
-  // Emit typing indicator
-  emitTyping(senderId, receiverId, conversationId, isTyping) {
-    if (!this.io) {
-      return;
-    }
-
-    const receiverSocketId = this.getSocketIdByUserId(receiverId.toString());
-
-    if (receiverSocketId) {
-      this.io.to(receiverSocketId).emit("typing", {
-        conversationId,
-        userId: senderId,
-        isTyping,
-      });
     }
   }
 }

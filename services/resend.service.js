@@ -258,36 +258,105 @@ export const sendBankDetailsUpdatedNotification = async ({ to, educator }) => {
   return data;
 };
 
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+// Strips characters that could break an email subject line.
+const sanitizeSubjectPart = (value) =>
+  String(value ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 120);
+
 /**
- * Generic email sender
+ * Send a "New Free Demo Request" notification to the Facultypedia team.
+ * `details` holds display-ready strings prepared by the demo request controller.
  */
-export const sendEmail = async ({ to, subject, html, text, attachments }) => {
+export const sendDemoRequestNotification = async ({ to, details }) => {
   const resend = getResendClient();
-  
-  const emailPayload = {
+
+  const rows = [
+    ["Reference ID", details.referenceId],
+    ["Student Name", details.studentName],
+    ["WhatsApp Number", details.whatsappNumber, details.whatsappLink],
+    ["Preferred Course Type", details.courseTypeLabel],
+    ["Preferred Time Slots (IST)", details.timeSlots.map(escapeHtml).join("<br>"), null, true],
+    ["Educator Name", details.educatorName],
+    ["Course Name", details.courseName || "—"],
+    ["Subject", details.subject || "—"],
+    ["Exam Category", details.examCategory || "—"],
+    ["Source Page", details.sourcePageLabel],
+    ["Source Page URL", details.sourcePageUrl, details.sourcePageUrl],
+    ["Submitted On", details.submittedAt],
+  ];
+
+  const rowsHtml = rows
+    .map(([label, value, href, isPreEscaped]) => {
+      const safeValue = isPreEscaped ? value : escapeHtml(value);
+      const content = href
+        ? `<a href="${escapeHtml(href)}" style="color: #2563eb; text-decoration: none;" target="_blank" rel="noopener noreferrer">${safeValue}</a>`
+        : safeValue;
+      return `
+            <tr>
+              <td style="color: #666; padding: 10px 12px 10px 0; border-bottom: 1px solid #e0e0e0; vertical-align: top; width: 42%; font-size: 14px;">${escapeHtml(label)}</td>
+              <td style="color: #222; font-weight: 600; padding: 10px 0; border-bottom: 1px solid #e0e0e0; vertical-align: top; font-size: 14px; word-break: break-word;">${content}</td>
+            </tr>`;
+    })
+    .join("");
+
+  const html = `
+    <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px;">
+      <div style="background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); padding: 26px; border-radius: 10px 10px 0 0; text-align: center;">
+        <h1 style="color: white; margin: 0; font-size: 24px;">FacultyPedia</h1>
+        <p style="color: rgba(255,255,255,0.9); margin: 8px 0 0 0;">New Free Demo Request</p>
+      </div>
+      <div style="background: #ffffff; padding: 26px; border: 1px solid #e0e0e0; border-top: none; border-radius: 0 0 10px 10px;">
+        <p style="color: #555; font-size: 15px; line-height: 1.6; margin-top: 0;">
+          A student has requested a free demo. The time slots below are the student's preferred availability, not a confirmed booking.
+        </p>
+        <table style="width: 100%; border-collapse: collapse; margin: 16px 0 24px;">${rowsHtml}
+        </table>
+        <div style="text-align: center; margin: 24px 0 8px;">
+          <a href="${escapeHtml(details.whatsappLink)}" target="_blank" rel="noopener noreferrer"
+             style="display: inline-block; background: #16a34a; color: #ffffff; padding: 12px 24px; border-radius: 8px; font-weight: 600; text-decoration: none; font-size: 15px;">
+            Contact ${escapeHtml(details.studentName)} on WhatsApp
+          </a>
+        </div>
+        <hr style="border: none; border-top: 1px solid #e0e0e0; margin: 25px 0;">
+        <p style="color: #aaa; font-size: 12px; text-align: center; margin: 0;">
+          This lead is also available in the Super Admin dashboard under Demo Requests.<br>
+          © ${new Date().getFullYear()} FacultyPedia. All rights reserved.
+        </p>
+      </div>
+    </div>
+  `;
+
+  const text = [
+    "New Free Demo Request",
+    "",
+    ...rows.map(([label, value]) => {
+      const plain = label === "Preferred Time Slots (IST)" ? details.timeSlots.join(", ") : value;
+      return `${label}: ${plain ?? "—"}`;
+    }),
+    "",
+    `WhatsApp: ${details.whatsappLink}`,
+  ].join("\n");
+
+  const subject = `New Free Demo Request | ${sanitizeSubjectPart(details.educatorName)} | ${sanitizeSubjectPart(details.courseTypeLabel)}`;
+
+  const { data, error } = await resend.emails.send({
     from: getFromEmail(),
     to,
     subject,
-  };
-
-  if (html) {
-    emailPayload.html = html;
-  } else if (text) {
-    emailPayload.text = text;
-  }
-
-  if (attachments && attachments.length > 0) {
-    emailPayload.attachments = attachments.map(att => ({
-      filename: att.filename,
-      content: att.content.toString("base64"),
-    }));
-  }
-
-  const { data, error } = await resend.emails.send(emailPayload);
+    html,
+    text,
+  });
 
   if (error) {
-    console.error("Resend error (generic):", error);
-    throw new Error(`Failed to send email: ${error.message}`);
+    console.error("Resend error (demo request):", error);
+    throw new Error(`Failed to send demo request email: ${error.message}`);
   }
 
   return data;

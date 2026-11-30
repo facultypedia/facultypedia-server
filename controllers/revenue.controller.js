@@ -1,4 +1,5 @@
 import PaymentIntent from "../models/paymentIntent.js";
+import { escapeRegex } from "../util/regex.js";
 
 const parseDate = (value) => {
   if (!value) return null;
@@ -44,7 +45,7 @@ const buildBaseMatch = ({ status, productType, dateFrom, dateTo, search }) => {
 
   // Text search across student name/email, product title, receipt, payment/order ids
   if (search && search.trim()) {
-    const regex = new RegExp(search.trim(), "i");
+    const regex = new RegExp(escapeRegex(search.trim()), "i");
     match.$or = [
       { "metadata.studentName": regex },
       { "metadata.studentEmail": regex },
@@ -221,12 +222,14 @@ export const getRevenueTransactions = async (req, res) => {
       search,
     });
 
-    const total = await PaymentIntent.countDocuments(match);
-    const items = await PaymentIntent.find(match)
-      .sort({ createdAt: -1 })
-      .skip((pageNum - 1) * pageSize)
-      .limit(pageSize)
-      .lean();
+    const [total, items] = await Promise.all([
+      PaymentIntent.countDocuments(match),
+      PaymentIntent.find(match)
+        .sort({ createdAt: -1 })
+        .skip((pageNum - 1) * pageSize)
+        .limit(pageSize)
+        .lean(),
+    ]);
 
     const transactions = items.map((item) => ({
       id: item._id,

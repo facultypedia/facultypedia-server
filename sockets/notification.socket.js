@@ -8,16 +8,7 @@ import notificationService from "../services/notification.service.js";
  * Initialize notification socket handlers
  * @param {Server} io - Socket.io server instance
  */
-export const initializeNotificationSocket = (io) => {
-  // Create a Map to store user ID to socket ID mappings
-  const userSockets = new Map();
-
-  // Attach the Map to io instance so service can access it
-  io.userSockets = userSockets;
-
-  // Set socket.io instance in notification service
-  notificationService.setSocketIO(io);
-
+const initializeNotificationSocket = (io) => {
   // Create notification namespace
   const notificationNamespace = io.of("/notifications");
 
@@ -31,8 +22,8 @@ export const initializeNotificationSocket = (io) => {
       `Student connected to notifications: ${socket.userId} (Socket: ${socket.id})`
     );
 
-    // Store user-socket mapping
-    userSockets.set(socket.userId, socket.id);
+    // Track the connection (used to stamp deliveredAt on new notifications)
+    notificationService.setStudentSocket(socket.userId, socket.id);
 
     // Send connection success event
     socket.emit("connected", {
@@ -122,19 +113,13 @@ export const initializeNotificationSocket = (io) => {
         `Student disconnected from notifications: ${socket.userId} (Reason: ${reason})`
       );
 
-      // Remove user-socket mapping
-      userSockets.delete(socket.userId);
+      notificationService.removeStudentSocket(socket.userId);
     });
 
     // Handle errors
     socket.on("error", (error) => {
       console.error(`Socket error for user ${socket.userId}:`, error);
     });
-  });
-
-  // Handle namespace connection errors
-  notificationNamespace.on("connect_error", (error) => {
-    console.error("Notification namespace connection error:", error);
   });
 
   console.log("Notification socket initialized at /notifications namespace");

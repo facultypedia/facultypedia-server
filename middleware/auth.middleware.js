@@ -108,7 +108,10 @@ export const authenticateStudent = async (req, res, next) => {
       return buildErrorResponse(res, 403, "Student access required");
     }
 
-    const student = await Student.findById(payload.sub);
+    // Only fields read from req.student are selected; fetch others explicitly in handlers.
+    const student = await Student.findById(payload.sub).select(
+      "name email isActive isEmailVerified"
+    );
     if (!student) {
       return buildErrorResponse(res, 404, "Student not found");
     }
@@ -176,27 +179,5 @@ export const authenticateAdminOrEducator = async (req, res, next) => {
   } catch (error) {
     console.error("Admin/Educator auth middleware error:", error);
     buildErrorResponse(res, 500, "Authentication failed");
-  }
-};
-
-export const ensureEmailVerified = (req, res, next) => {
-  try {
-    const user = req.educator || req.student;
-    if (!user) {
-      return buildErrorResponse(res, 401, "Authentication required");
-    }
-
-    if (!user.isEmailVerified) {
-      return buildErrorResponse(
-        res,
-        403,
-        "Email not verified. Please verify your email to continue."
-      );
-    }
-
-    next();
-  } catch (error) {
-    console.error("Email verification middleware error:", error);
-    buildErrorResponse(res, 500, "Verification check failed");
   }
 };

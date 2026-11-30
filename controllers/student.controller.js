@@ -5,6 +5,7 @@ import EducatorModel from "../models/educator.js";
 import { validationResult } from "express-validator";
 import bcrypt from "bcrypt";
 import mongoose from "mongoose";
+import { escapeRegex } from "../util/regex.js";
 
 const CLASS_SLUG_MAP = {
   "class-6th": "Class 6th",
@@ -136,9 +137,9 @@ export const getAllStudents = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
-        { username: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
+        { username: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -147,24 +148,25 @@ export const getAllStudents = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const students = await Student.find(filter)
-      .populate({
-        path: "courses.courseId",
-        select: "title description",
-        strictPopulate: false,
-      })
-      .populate({
-        path: "followingEducators.educatorId",
-        select: "name email subjects",
-        strictPopulate: false,
-      })
-      .select("-password")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit, 10))
-      .lean();
-
-    const totalStudents = await Student.countDocuments(filter);
+    const [students, totalStudents] = await Promise.all([
+      Student.find(filter)
+        .populate({
+          path: "courses.courseId",
+          select: "title description",
+          strictPopulate: false,
+        })
+        .populate({
+          path: "followingEducators.educatorId",
+          select: "name email subjects",
+          strictPopulate: false,
+        })
+        .select("-password")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit, 10))
+        .lean(),
+      Student.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalStudents / parseInt(limit, 10));
     res.status(200).json({
       success: true,
@@ -1078,23 +1080,4 @@ export const updatePassword = async (req, res) => {
       error: error.message,
     });
   }
-};
-
-export default {
-  createStudent,
-  getAllStudents,
-  getStudentById,
-  getStudentByUsername,
-  updateStudent,
-  deleteStudent,
-  enrollInCourse,
-  followEducator,
-  unfollowEducator,
-  registerForWebinar,
-  getStudentStatistics,
-  getStudentsBySpecialization,
-  getStudentsByClass,
-  getStudentNotifications,
-  getEducatorEnrolledStudents,
-  updatePassword,
 };

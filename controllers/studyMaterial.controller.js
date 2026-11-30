@@ -9,6 +9,7 @@ import {
   deleteCloudinaryAsset,
   uploadStudyMaterialPdfBuffer,
 } from "../config/imagekit.js";
+import { escapeRegex } from "../util/regex.js";
 
 const normalizeBoolean = (value) =>
   value === true || value === "true" || value === 1 || value === "1";
@@ -176,7 +177,7 @@ const listStudyMaterials = async (query, baseFilter = {}) => {
     filter.isCourseSpecific = normalizeBoolean(isCourseSpecific);
   }
   if (search) {
-    filter.title = { $regex: search, $options: "i" };
+    filter.title = { $regex: escapeRegex(search), $options: "i" };
   }
 
   const allowedSortFields = ["createdAt", "updatedAt", "title"];

@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { escapeRegex } from "../util/regex.js";
 
 const querySchema = new mongoose.Schema(
   {
@@ -79,6 +80,7 @@ querySchema.index({ educatorId: 1, status: 1, createdAt: -1 });
 querySchema.index({ studentId: 1, status: 1, createdAt: -1 });
 querySchema.index({ educatorId: 1, isActive: 1, lastReplyAt: -1 });
 querySchema.index({ status: 1, createdAt: -1 });
+querySchema.index({ studentId: 1, isActive: 1, lastReplyAt: -1, createdAt: -1 });
 
 // Virtual to get message count
 querySchema.virtual("messageCount", {
@@ -121,8 +123,13 @@ querySchema.statics.getEducatorQueries = async function (
 
   if (filters.search) {
     query.$or = [
-      { subject: { $regex: filters.search, $options: "i" } },
-      { initialMessage: { $regex: filters.search, $options: "i" } },
+      { subject: { $regex: escapeRegex(filters.search), $options: "i" } },
+      {
+        initialMessage: {
+          $regex: escapeRegex(filters.search),
+          $options: "i",
+        },
+      },
     ];
   }
 
@@ -130,14 +137,15 @@ querySchema.statics.getEducatorQueries = async function (
   const limit = parseInt(filters.limit) || 20;
   const skip = (page - 1) * limit;
 
-  const queries = await this.find(query)
-    .populate("studentId", "name username email mobileNumber image")
-    .populate("conversationId", "lastMessage lastMessageAt")
-    .sort({ lastReplyAt: -1, createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
-
-  const total = await this.countDocuments(query);
+  const [queries, total] = await Promise.all([
+    this.find(query)
+      .populate("studentId", "name username email mobileNumber image")
+      .populate("conversationId", "lastMessage lastMessageAt")
+      .sort({ lastReplyAt: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    this.countDocuments(query),
+  ]);
 
   return {
     queries,
@@ -169,14 +177,15 @@ querySchema.statics.getStudentQueries = async function (
   const limit = parseInt(filters.limit) || 20;
   const skip = (page - 1) * limit;
 
-  const queries = await this.find(query)
-    .populate("educatorId", "fullName username email image")
-    .populate("conversationId", "lastMessage lastMessageAt")
-    .sort({ lastReplyAt: -1, createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
-
-  const total = await this.countDocuments(query);
+  const [queries, total] = await Promise.all([
+    this.find(query)
+      .populate("educatorId", "fullName username email image")
+      .populate("conversationId", "lastMessage lastMessageAt")
+      .sort({ lastReplyAt: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    this.countDocuments(query),
+  ]);
 
   return {
     queries,

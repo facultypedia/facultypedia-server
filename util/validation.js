@@ -7,6 +7,14 @@ import {
   normalizeSingleValue,
   sanitizeArrayPayload,
 } from "./studyMaterial.js";
+import {
+  DEMO_COURSE_TYPES,
+  DEMO_REQUEST_STATUSES,
+  DEMO_TIME_SLOT_KEYS,
+  MIN_DEMO_TIME_SLOTS,
+  normalizeTimeSlots,
+  normalizeWhatsappNumber,
+} from "./demoRequest.js";
 
 // ==================== Common Validators ====================
 
@@ -318,19 +326,6 @@ export const validateStatus = [
     .isIn(VALID_STATUS)
     .withMessage("Status must be either active or inactive"),
 ];
-
-// Validate years of experience
-export const validateYOE = (isOptional = false) => {
-  const validator = body("yoe")
-    .isInt({ min: 0, max: 50 })
-    .withMessage("Years of experience must be between 0 and 50");
-
-  if (isOptional) {
-    return validator.optional();
-  }
-
-  return validator.notEmpty().withMessage("Years of experience is required");
-};
 
 // Validate pay per hour fee
 export const validatePayPerHourFee = (isOptional = false) => {
@@ -746,128 +741,6 @@ export const validateRevenue = [
 
 // ==================== Question Validators ====================
 
-// Validate question title
-export const validateQuestionTitle = (isOptional = false) => {
-  const validator = body("title")
-    .isLength({ min: 10, max: 2000 })
-    .withMessage("Question title must be between 10 and 2000 characters");
-
-  if (isOptional) {
-    return validator.optional();
-  }
-
-  return validator.notEmpty().withMessage("Question title is required");
-};
-
-// Validate question type
-export const validateQuestionType = (isOptional = false) => {
-  const validator = body("questionType")
-    .isIn(VALID_QUESTION_TYPES)
-    .withMessage(
-      "Question type must be one of: single-select, multi-select, integer"
-    );
-
-  if (isOptional) {
-    return validator.optional();
-  }
-
-  return validator.notEmpty().withMessage("Question type is required");
-};
-
-// Validate question image
-export const validateQuestionImage = [
-  body("questionImage")
-    .optional()
-    .isURL()
-    .withMessage("Question image must be a valid URL"),
-];
-
-// Validate topics array
-export const validateTopics = (isOptional = false) => {
-  const validator = body("topics")
-    .isArray({ min: 1 })
-    .withMessage("At least one topic is required")
-    .custom((topics) => {
-      if (topics && topics.length > 0) {
-        const invalidTopics = topics.filter(
-          (topic) => typeof topic !== "string" || topic.trim().length === 0
-        );
-        if (invalidTopics.length > 0) {
-          throw new Error("All topics must be non-empty strings");
-        }
-      }
-      return true;
-    });
-
-  if (isOptional) {
-    return validator.optional();
-  }
-
-  return validator;
-};
-
-// Validate options object
-export const validateOptions = [
-  body("options")
-    .optional()
-    .custom((options, { req }) => {
-      if (req.body.questionType === "integer") {
-        return true; // Options not required for integer type
-      }
-
-      if (!options || typeof options !== "object") {
-        throw new Error("Options must be an object");
-      }
-
-      const requiredOptions = ["A", "B", "C", "D"];
-      const missingOptions = requiredOptions.filter((opt) => !options[opt]);
-
-      if (missingOptions.length > 0) {
-        throw new Error(
-          `Missing required options: ${missingOptions.join(", ")}`
-        );
-      }
-
-      return true;
-    }),
-];
-
-// Validate correct options
-export const validateCorrectOptions = [
-  body("correctOptions")
-    .notEmpty()
-    .withMessage("Correct answer is required")
-    .custom((value, { req }) => {
-      const questionType = req.body.questionType;
-
-      if (questionType === "single-select") {
-        if (typeof value !== "string" || !VALID_OPTIONS.includes(value)) {
-          throw new Error(
-            "For single-select, correctOptions must be one of A, B, C, or D"
-          );
-        }
-      } else if (questionType === "multi-select") {
-        if (
-          !Array.isArray(value) ||
-          value.length === 0 ||
-          !value.every((opt) => VALID_OPTIONS.includes(opt))
-        ) {
-          throw new Error(
-            "For multi-select, correctOptions must be an array of valid options (A, B, C, D)"
-          );
-        }
-      } else if (questionType === "integer") {
-        if (typeof value !== "number" || !Number.isInteger(value)) {
-          throw new Error(
-            "For integer type, correctOptions must be an integer number"
-          );
-        }
-      }
-
-      return true;
-    }),
-];
-
 // Validate difficulty level
 export const validateDifficulty = (isOptional = false) => {
   const validator = body("difficulty")
@@ -881,83 +754,11 @@ export const validateDifficulty = (isOptional = false) => {
   return validator;
 };
 
-// Validate marks object
-export const validateMarks = [
-  body("marks.positive")
-    .notEmpty()
-    .withMessage("Positive marks are required")
-    .isFloat({ min: 0 })
-    .withMessage("Positive marks must be a non-negative number"),
-
-  body("marks.negative")
-    .notEmpty()
-    .withMessage("Negative marks are required")
-    .isFloat({ min: 0 })
-    .withMessage("Negative marks must be a non-negative number"),
-];
-
-// Validate marks (optional for update)
-export const validateMarksOptional = [
-  body("marks.positive")
-    .optional()
-    .isFloat({ min: 0 })
-    .withMessage("Positive marks must be a non-negative number"),
-
-  body("marks.negative")
-    .optional()
-    .isFloat({ min: 0 })
-    .withMessage("Negative marks must be a non-negative number"),
-];
-
-// Validate explanation
-export const validateExplanation = [
-  body("explanation")
-    .optional()
-    .isLength({ max: 5000 })
-    .withMessage("Explanation cannot exceed 5000 characters"),
-];
-
-// Validate tags array
-export const validateTags = [
-  body("tags")
-    .optional()
-    .isArray()
-    .withMessage("Tags must be an array")
-    .custom((tags) => {
-      if (tags && tags.length > 0) {
-        const invalidTags = tags.filter(
-          (tag) => typeof tag !== "string" || tag.trim().length === 0
-        );
-        if (invalidTags.length > 0) {
-          throw new Error("All tags must be non-empty strings");
-        }
-      }
-      return true;
-    }),
-];
-
-// Validate test ID in body
-export const validateTestId = [
-  body("testId")
-    .notEmpty()
-    .withMessage("Test ID is required")
-    .isMongoId()
-    .withMessage("Invalid test ID format"),
-];
-
 // Validate educator ID in body (for questions)
 export const validateEducatorIdBody = [
   body("educatorId")
     .notEmpty()
     .withMessage("Educator ID is required")
-    .isMongoId()
-    .withMessage("Invalid educator ID format"),
-];
-
-// Validate educator ID in body (optional)
-export const validateEducatorIdBodyOptional = [
-  body("educatorId")
-    .optional()
     .isMongoId()
     .withMessage("Invalid educator ID format"),
 ];
@@ -2373,23 +2174,23 @@ export const validateCourseDuration = (isOptional = false) => {
     : validator.notEmpty().withMessage("Course duration is required");
 };
 
-// Validate course dates
-export const validateCourseStartDate = (isOptional = false) => {
-  const validator = body("startDate")
-    .isISO8601()
-    .withMessage("Start date must be a valid date")
-    .custom((value) => {
-      const date = new Date(value);
-      if (isNaN(date.getTime())) {
-        throw new Error("Invalid start date");
-      }
-      return true;
-    });
-
-  return isOptional
-    ? validator.optional()
-    : validator.notEmpty().withMessage("Start date is required");
-};
+// Start date for course creation: required for One-to-All courses, optional
+// for One-to-One courses (they are scheduled individually per student).
+export const validateCreateCourseStartDate = body("startDate").custom(
+  (value, { req }) => {
+    const isEmpty = value === undefined || value === null || value === "";
+    const type = req.body?.courseType;
+    const isOneToOne = type === "one-to-one" || type === "OTO";
+    if (isEmpty) {
+      if (isOneToOne) return true;
+      throw new Error("Start date is required");
+    }
+    if (typeof value !== "string" || isNaN(new Date(value).getTime())) {
+      throw new Error("Start date must be a valid date");
+    }
+    return true;
+  }
+);
 
 export const validateCourseEndDate = (isOptional = false) => {
   const validator = body("endDate")
@@ -2937,7 +2738,7 @@ export const createCourseValidation = [
   ...validateCourseDiscount,
   ...validateCourseImage,
   ...validateCourseThumbnail,
-  validateCourseStartDate(false),
+  validateCreateCourseStartDate,
   validateCourseEndDate(false),
   validateCourseDuration(false),
   validateCourseValidDate(false),
@@ -2973,7 +2774,10 @@ export const updateCourseValidation = [
   ...validateCourseDiscount,
   ...validateCourseImage,
   ...validateCourseThumbnail,
-  validateCourseStartDate(true),
+  body("startDate")
+    .optional({ values: "falsy" })
+    .isISO8601()
+    .withMessage("Start date must be a valid date"),
   validateCourseEndDate(true),
   validateCourseDuration(true),
   validateCourseValidDate(true),
@@ -3744,14 +3548,6 @@ export const validateAttendanceTime = [
     }),
 ];
 
-// Recording URL validation
-export const validateRecordingURL = [
-  body("recordingURL")
-    .optional()
-    .isURL()
-    .withMessage("Recording URL must be a valid URL"),
-];
-
 // Complete validation array for creating live class
 export const createLiveClassValidation = [
   validateLiveClassEducatorId,
@@ -3809,24 +3605,6 @@ export const searchPostsValidation = [
 // ==================== Bulk Helpers ====================
 
 const isValidObjectIdString = (value = "") => /^[a-f\d]{24}$/i.test(value);
-
-export const validateObjectIdArray = (field = "ids") => [
-  body(field)
-    .isArray({ min: 1 })
-    .withMessage(`${field} must be a non-empty array`)
-    .custom((arr) => {
-      if (!Array.isArray(arr)) {
-        throw new Error(`${field} must be an array`);
-      }
-      const invalidIds = arr.filter((id) => !isValidObjectIdString(id));
-      if (invalidIds.length) {
-        throw new Error(
-          `${field} contains invalid ObjectId values: ${invalidIds.join(",")}`
-        );
-      }
-      return true;
-    }),
-];
 
 export const bulkCreateWebinarsValidation = [
   body("webinars")
@@ -3961,4 +3739,73 @@ export const bulkCreateCoursesValidation = [
     .withMessage("educatorID is required")
     .custom((value) => isValidObjectIdString(value))
     .withMessage("educatorID must be a valid ObjectId"),
+];
+
+// ==================== Demo Request Validation ====================
+
+export const createDemoRequestValidation = [
+  // Honeypot: hidden on the form, so real users always leave it empty.
+  body("website")
+    .custom((value) => value === undefined || value === null || value === "")
+    .withMessage("Invalid submission"),
+  body("studentName")
+    .isString()
+    .withMessage("Student name is required")
+    .bail()
+    .customSanitizer((value) => value.replace(/\s+/g, " ").trim())
+    .notEmpty()
+    .withMessage("Student name is required")
+    .isLength({ min: 2, max: 100 })
+    .withMessage("Student name must be between 2 and 100 characters")
+    .matches(/^[\p{L}\p{M}][\p{L}\p{M} .'-]*$/u)
+    .withMessage(
+      "Student name can only contain letters, spaces, apostrophes, dots and hyphens"
+    ),
+  body("whatsappNumber")
+    .custom((value) => Boolean(normalizeWhatsappNumber(value)))
+    .withMessage("Enter a valid WhatsApp number"),
+  body("courseTypePreference")
+    .isIn(Object.keys(DEMO_COURSE_TYPES))
+    .withMessage("Select a valid course type"),
+  body("preferredTimeSlots")
+    .isArray({ max: DEMO_TIME_SLOT_KEYS.length * 2 })
+    .withMessage("Preferred time slots must be a list")
+    .bail()
+    .custom((slots) => {
+      if (slots.some((slot) => !DEMO_TIME_SLOT_KEYS.includes(slot))) {
+        throw new Error("One or more selected time slots are invalid");
+      }
+      if (normalizeTimeSlots(slots).length < MIN_DEMO_TIME_SLOTS) {
+        throw new Error(
+          `Select at least ${MIN_DEMO_TIME_SLOTS} different preferred time slots`
+        );
+      }
+      return true;
+    }),
+  body("examCategory")
+    .optional({ values: "falsy" })
+    .isIn(VALID_SPECIALIZATIONS)
+    .withMessage("Invalid exam category"),
+  body("educatorId")
+    .notEmpty()
+    .withMessage("Educator is required")
+    .bail()
+    .isMongoId()
+    .withMessage("Invalid educator ID"),
+  body("courseId")
+    .optional({ values: "falsy" })
+    .isMongoId()
+    .withMessage("Invalid course ID"),
+  body("sourcePageUrl")
+    .optional({ values: "falsy" })
+    .isString()
+    .isLength({ max: 500 })
+    .withMessage("Source page URL is too long"),
+];
+
+export const updateDemoRequestStatusValidation = [
+  param("id").isMongoId().withMessage("Invalid demo request ID"),
+  body("status")
+    .isIn(DEMO_REQUEST_STATUSES)
+    .withMessage(`Status must be one of: ${DEMO_REQUEST_STATUSES.join(", ")}`),
 ];

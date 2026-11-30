@@ -389,14 +389,3 @@ export const getUnreadCount = async (req, res) => {
     });
   }
 };
-
-export default {
-  getConversations,
-  createConversation,
-  getMessages,
-  markConversationAsRead,
-  sendMessage,
-  markMessageAsRead,
-  getUnreadCount,
-  uploadChatImage,
-};

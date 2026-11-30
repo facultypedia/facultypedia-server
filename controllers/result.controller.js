@@ -236,5 +236,3 @@ export const getResultsByStudent = async (req, res) => {
     });
   }
 };
-
-export default { submitTestResult, getResultsByStudent };

@@ -76,7 +76,4 @@ const payoutSchema = new mongoose.Schema(
   }
 );
 
-// Prevent duplicate payouts for the same educator same month
-// payoutSchema.index({ educatorId: 1, month: 1, year: 1 }, { unique: true });
-
 export default mongoose.model("Payout", payoutSchema);

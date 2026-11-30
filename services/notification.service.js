@@ -9,18 +9,17 @@ import LiveClass from "../models/liveClass.js";
 
 class NotificationService {
   constructor() {
-    // This will be set by the socket handler
-    this.io = null;
+    // Students connected to the /notifications namespace (userId -> socketId),
+    // maintained by the socket handler. Only used to stamp deliveredAt.
+    this.connectedStudents = new Map();
   }
 
-  // Set Socket.io instance
-  setSocketIO(io) {
-    this.io = io;
+  setStudentSocket(userId, socketId) {
+    this.connectedStudents.set(userId, socketId);
   }
 
-  // Get socket.io instance
-  getSocketIO() {
-    return this.io;
+  removeStudentSocket(userId) {
+    this.connectedStudents.delete(userId);
   }
 
   // Create notification templates
@@ -65,27 +64,15 @@ class NotificationService {
     return dateObj.toLocaleDateString("en-US", options);
   }
 
-  // Create a single notification
-  async createNotification(notificationData) {
-    try {
-      const notification = new Notification(notificationData);
-      await notification.save();
-      return notification;
-    } catch (error) {
-      console.error("Error creating notification:", error);
-      throw error;
-    }
-  }
-
   // Notify all followers of an educator
   async notifyFollowers(educatorId, type, contentData) {
     try {
       // Fetch educator with followers populated
       const educator = await Educator.findById(educatorId)
-        .select("fullName username followers profilePicture image slug")
+        .select("fullName followers")
         .populate({
           path: "followers",
-          select: "preferences deviceToken",
+          select: "preferences",
         });
 
       if (!educator) {
@@ -106,9 +93,8 @@ class NotificationService {
 
       const metadata = this.buildNotificationMetadata(type, contentData);
 
-      // Create notifications for all followers
-      const notifications = [];
-      const onlineStudents = [];
+      // Build notifications for all followers, then insert them in one batch
+      const pending = [];
 
       for (const followerEntry of educator.followers) {
         const followerId = this.resolveId(followerEntry);
@@ -124,78 +110,37 @@ class NotificationService {
             : true;
 
         if (!pushEnabled) {
-          console.log(
-            `Push notifications disabled for student: ${followerId}`
-          );
           continue;
         }
 
-        const notification = await this.createNotification({
+        const isConnected = this.connectedStudents.has(followerId);
+
+        pending.push({
           recipient: followerId,
           sender: educatorId,
           type,
           title: template.title,
           message: template.message,
           metadata,
+          ...(isConnected ? { deliveredAt: new Date() } : {}),
         });
-
-        notifications.push(notification);
-
-        if (this.io) {
-          const studentSocketId = this.getSocketIdByUserId(followerId);
-          if (studentSocketId) {
-            this.io.to(studentSocketId).emit("notification", {
-              type,
-              notification: {
-                _id: notification._id,
-                title: template.title,
-                message: template.message,
-                type,
-                metadata: this.normalizeMetadata(metadata, type),
-                isRead: false,
-                createdAt: notification.createdAt,
-                sender: {
-                  _id: educatorId,
-                  fullName: educator.fullName,
-                  username: educator.username,
-                  profilePicture:
-                    educator.profilePicture ||
-                    this.resolveMediaUrl(educator.image),
-                },
-              },
-            });
-
-            notification.deliveredAt = new Date();
-            await notification.save();
-
-            onlineStudents.push(followerId);
-          }
-        }
       }
 
-      console.log(
-        `Sent ${notifications.length} notifications (${onlineStudents.length} delivered in real-time)`
-      );
+      const notifications = pending.length
+        ? await Notification.insertMany(pending, { ordered: true })
+        : [];
+
+      console.log(`Sent ${notifications.length} notifications`);
 
       return {
         success: true,
         notificationsSent: notifications.length,
-        deliveredInRealTime: onlineStudents.length,
         notifications,
       };
     } catch (error) {
       console.error("Error notifying followers:", error);
       throw error;
     }
-  }
-
-  // Get socket ID by user ID (this will be maintained by socket handler)
-  getSocketIdByUserId(userId) {
-    if (!this.io) return null;
-
-    // Access the userSockets Map from the socket handler
-    const userSockets = this.io.userSockets || new Map();
-    return userSockets.get(userId);
   }
 
   // Get notifications for a student
@@ -215,14 +160,15 @@ class NotificationService {
 
       const skip = (parseInt(page) - 1) * parseInt(limit);
 
-      const notifications = await Notification.find(filter)
-        .populate("sender", "fullName username profilePicture slug image")
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(parseInt(limit))
-        .lean();
-
-      const totalNotifications = await Notification.countDocuments(filter);
+      const [notifications, totalNotifications] = await Promise.all([
+        Notification.find(filter)
+          .populate("sender", "fullName username profilePicture slug image")
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(parseInt(limit))
+          .lean(),
+        Notification.countDocuments(filter),
+      ]);
       const totalPages = Math.ceil(totalNotifications / parseInt(limit));
 
       const enrichedNotifications = await this.enrichNotifications(

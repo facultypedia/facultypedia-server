@@ -1,17 +1,11 @@
 import { validationResult } from "express-validator";
 import Video from "../models/video.js";
 import { uploadVideoAndResolve } from "../util/vimeo.js";
-import fs from "fs";
+import fs from "fs/promises";
+import { escapeRegex } from "../util/regex.js";
 
 const normalizeBoolean = (value) =>
   value === true || value === "true" || value === 1 || value === "1";
-
-const normalizeCourseIds = (value) => {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((id) => (typeof id === "string" ? id.trim() : ""))
-    .filter((id) => /^[a-f\d]{24}$/i.test(id));
-};
 
 const handleValidation = (req, res) => {
   const errors = validationResult(req);
@@ -86,7 +80,7 @@ export const getVideos = async (req, res) => {
       filter.$or = [{ courseId }, { courseIds: courseId }];
     }
     if (search) {
-      filter.title = { $regex: search.trim(), $options: "i" };
+      filter.title = { $regex: escapeRegex(search.trim()), $options: "i" };
     }
 
     const [videos, total] = await Promise.all([
@@ -137,7 +131,7 @@ export const getCourseVideosPublic = async (req, res) => {
     };
 
     if (search) {
-      filter.title = { $regex: search.trim(), $options: "i" };
+      filter.title = { $regex: escapeRegex(search.trim()), $options: "i" };
     }
 
     const [videos, total] = await Promise.all([
@@ -172,9 +166,6 @@ export const getCourseVideosPublic = async (req, res) => {
     });
   }
 };
-
-// Backward-compatible alias used by existing route imports.
-export const getVideosByCourse = getCourseVideosPublic;
 
 export const getVideoById = async (req, res) => {
   try {
@@ -331,7 +322,7 @@ export const uploadVideoToVimeoController = async (req, res) => {
 
     // Delete the temporary file
     try {
-      fs.unlinkSync(req.file.path);
+      await fs.unlink(req.file.path);
     } catch (err) {
       console.error("Error deleting temporary file:", err);
     }
@@ -363,7 +354,7 @@ export const uploadVideoToVimeoController = async (req, res) => {
     // Clean up file on error
     if (req.file && req.file.path) {
       try {
-        fs.unlinkSync(req.file.path);
+        await fs.unlink(req.file.path);
       } catch (err) {
         console.error("Error deleting temporary file:", err);
       }

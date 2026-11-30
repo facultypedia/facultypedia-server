@@ -9,6 +9,7 @@ import Test from "../models/test.js";
 import Post from "../models/post.js";
 import Notification from "../models/notification.js";
 import LiveClass from "../models/liveClass.js";
+import { escapeRegex } from "../util/regex.js";
 
 // ==================== Shared helpers (admin CRUD) ====================
 
@@ -174,9 +175,9 @@ export const getAllEducators = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { username: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { fullName: { $regex: escapeRegex(search), $options: "i" } },
+        { username: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -184,24 +185,27 @@ export const getAllEducators = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const educators = await Educator.find(filter)
-      .select(
-        "fullName username email specialization rating status followers courses"
-      )
-      .populate({
-        path: "courses",
-        select: "enrolledStudents",
-        options: { strictPopulate: false },
-      })
-      .populate({
-        path: "followers",
-        select: "_id",
-        options: { strictPopulate: false },
-      })
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
+    const [educators, totalEducators] = await Promise.all([
+      Educator.find(filter)
+        .select(
+          "fullName username email specialization rating status followers courses"
+        )
+        .populate({
+          path: "courses",
+          select: "enrolledStudents",
+          options: { strictPopulate: false },
+        })
+        .populate({
+          path: "followers",
+          select: "_id",
+          options: { strictPopulate: false },
+        })
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Educator.countDocuments(filter),
+    ]);
 
     const educatorIds = Array.isArray(educators)
       ? educators
@@ -220,7 +224,6 @@ export const getAllEducators = async (req, res) => {
       courseCounts.map((entry) => [String(entry._id), entry.totalCourses || 0])
     );
 
-    const totalEducators = await Educator.countDocuments(filter);
     const totalPages = Math.ceil(totalEducators / parseInt(limit));
 
     const normalizedEducators = Array.isArray(educators)
@@ -416,8 +419,7 @@ export const deleteEducator = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const educator = await Educator.findById(id);
-    if (!educator) {
+    if (!(await Educator.exists({ _id: id }))) {
       return res.status(404).json({
         success: false,
         message: "Educator not found",
@@ -489,9 +491,9 @@ export const getAllStudents = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: "i" } },
-        { username: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { name: { $regex: escapeRegex(search), $options: "i" } },
+        { username: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -499,16 +501,17 @@ export const getAllStudents = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const students = await Student.find(filter)
-      .select("-password")
-      .populate("followingEducators.educatorId", "fullName username")
-      .populate("courses.courseId", "title")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-
-    const totalStudents = await Student.countDocuments(filter);
+    const [students, totalStudents] = await Promise.all([
+      Student.find(filter)
+        .select(
+          "name fullName email class grade specialization examPreference courses totalCourses isActive createdAt"
+        )
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Student.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalStudents / parseInt(limit));
 
     const normalizedStudents = Array.isArray(students)
@@ -610,8 +613,7 @@ export const deleteStudent = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const student = await Student.findById(id);
-    if (!student) {
+    if (!(await Student.exists({ _id: id }))) {
       return res.status(404).json({
         success: false,
         message: "Student not found",
@@ -658,8 +660,8 @@ export const getAllCourses = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -667,15 +669,17 @@ export const getAllCourses = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const courses = await Course.find(filter)
-      .populate("educatorID", "fullName username email")
-      .populate("enrolledStudents", "name email")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-
-    const totalCourses = await Course.countDocuments(filter);
+    const [courses, totalCourses] = await Promise.all([
+      Course.find(filter)
+        .select("title educatorID subject enrolledStudents fees isActive")
+        .populate("educatorID", "fullName username email")
+        .populate("enrolledStudents", "_id")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Course.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalCourses / parseInt(limit));
 
     const normalizedCourses = Array.isArray(courses)
@@ -749,7 +753,7 @@ export const deleteCourse = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const course = await Course.findById(id);
+    const course = await Course.findById(id).select("educatorID").lean();
     if (!course) {
       return res.status(404).json({
         success: false,
@@ -803,8 +807,8 @@ export const getAllTests = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -812,15 +816,16 @@ export const getAllTests = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const tests = await Test.find(filter)
-      .populate("educatorID", "fullName username email")
-      .populate("questions", "_id")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-
-    const totalTests = await Test.countDocuments(filter);
+    const [tests, totalTests] = await Promise.all([
+      Test.find(filter)
+        .populate("educatorID", "fullName username email")
+        .populate("questions", "_id")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Test.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalTests / parseInt(limit));
 
     const normalizedTests = Array.isArray(tests)
@@ -917,8 +922,8 @@ export const getAllTestSeries = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -926,16 +931,17 @@ export const getAllTestSeries = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const testSeriesList = await TestSeries.find(filter)
-      .populate("educatorId", "fullName username email")
-      .populate("tests", "_id")
-      .populate("enrolledStudents", "_id")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-
-    const totalTestSeries = await TestSeries.countDocuments(filter);
+    const [testSeriesList, totalTestSeries] = await Promise.all([
+      TestSeries.find(filter)
+        .populate("educatorId", "fullName username email")
+        .populate("tests", "_id")
+        .populate("enrolledStudents", "_id")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      TestSeries.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalTestSeries / parseInt(limit));
 
     const normalizedTestSeries = Array.isArray(testSeriesList)
@@ -1019,8 +1025,8 @@ export const getAllWebinars = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -1028,15 +1034,19 @@ export const getAllWebinars = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "desc" ? -1 : 1;
 
-    const webinars = await Webinar.find(filter)
-      .populate("educatorID", "fullName username email")
-      .populate("studentEnrolled", "name email")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
-
-    const totalWebinars = await Webinar.countDocuments(filter);
+    const [webinars, totalWebinars] = await Promise.all([
+      Webinar.find(filter)
+        .select(
+          "title educatorID subject studentEnrolled seatLimit fees timing createdAt isActive"
+        )
+        .populate("educatorID", "fullName username email")
+        .populate("studentEnrolled", "_id")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
+      Webinar.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalWebinars / parseInt(limit));
 
     const normalizedWebinars = Array.isArray(webinars)
@@ -1114,7 +1124,7 @@ export const deleteWebinar = async (req, res) => {
   try {
     const { id } = req.params;
 
-    const webinar = await Webinar.findById(id);
+    const webinar = await Webinar.findById(id).select("educatorID").lean();
     if (!webinar) {
       return res.status(404).json({
         success: false,
@@ -1169,53 +1179,69 @@ export const getPlatformAnalytics = async (req, res) => {
     const rangeLabel =
       range && RANGE_TO_DAYS[String(range)] ? String(range) : "7d";
 
-    // Count totals
-    const totalEducators = await Educator.countDocuments({ status: "active" });
-    const totalStudents = await Student.countDocuments({ isActive: true });
-    const totalCourses = await Course.countDocuments();
-    const totalWebinars = await Webinar.countDocuments();
-    const totalTests = await Test.countDocuments();
-    const totalTestSeries = await TestSeries.countDocuments();
-
-    // Educator statistics
-    const educatorsBySpecialization = await Educator.aggregate([
-      { $match: { status: "active" } },
-      { $unwind: "$specialization" },
-      { $group: { _id: "$specialization", count: { $sum: 1 } } },
-    ]);
-
-    // Student statistics
-    const studentsBySpecialization = await Student.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: "$specialization", count: { $sum: 1 } } },
-    ]);
-
-    const studentsByClass = await Student.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: "$class", count: { $sum: 1 } } },
-    ]);
-
     // Recent activity for selected range
     const rangeStart = new Date();
     rangeStart.setDate(rangeStart.getDate() - lookbackDays);
 
-    const recentEducators = await Educator.countDocuments({
-      createdAt: { $gte: rangeStart },
-    });
+    const [
+      totalEducators,
+      totalStudents,
+      totalCourses,
+      totalWebinars,
+      totalTests,
+      totalTestSeries,
+      educatorsBySpecialization,
+      studentsBySpecialization,
+      studentsByClass,
+      recentEducators,
+      recentStudents,
+      recentCourses,
+      topEducators,
+    ] = await Promise.all([
+      // Count totals
+      Educator.countDocuments({ status: "active" }),
+      Student.countDocuments({ isActive: true }),
+      Course.countDocuments(),
+      Webinar.countDocuments(),
+      Test.countDocuments(),
+      TestSeries.countDocuments(),
 
-    const recentStudents = await Student.countDocuments({
-      createdAt: { $gte: rangeStart },
-    });
+      // Educator statistics
+      Educator.aggregate([
+        { $match: { status: "active" } },
+        { $unwind: "$specialization" },
+        { $group: { _id: "$specialization", count: { $sum: 1 } } },
+      ]),
 
-    const recentCourses = await Course.countDocuments({
-      createdAt: { $gte: rangeStart },
-    });
+      // Student statistics
+      Student.aggregate([
+        { $match: { isActive: true } },
+        { $group: { _id: "$specialization", count: { $sum: 1 } } },
+      ]),
 
-    // Top educators by followers
-    const topEducators = await Educator.find({ status: "active" })
-      .select("fullName username followers rating")
-      .sort({ "followers.length": -1 })
-      .limit(10);
+      Student.aggregate([
+        { $match: { isActive: true } },
+        { $group: { _id: "$class", count: { $sum: 1 } } },
+      ]),
+
+      Educator.countDocuments({
+        createdAt: { $gte: rangeStart },
+      }),
+
+      Student.countDocuments({
+        createdAt: { $gte: rangeStart },
+      }),
+
+      Course.countDocuments({
+        createdAt: { $gte: rangeStart },
+      }),
+
+      // Top educators by followers
+      Educator.find({ status: "active" })
+        .select("fullName username followers rating")
+        .sort({ "followers.length": -1 })
+        .limit(10),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -1645,8 +1671,7 @@ export const updateLiveClassStatus = async (req, res) => {
 export const deleteTest = async (req, res) => {
   try {
     const { id } = req.params;
-    const test = await Test.findById(id);
-    if (!test) {
+    if (!(await Test.exists({ _id: id }))) {
       return res
         .status(404)
         .json({ success: false, message: "Test not found" });
@@ -1668,8 +1693,7 @@ export const deleteTest = async (req, res) => {
 export const deleteTestSeries = async (req, res) => {
   try {
     const { id } = req.params;
-    const series = await TestSeries.findById(id);
-    if (!series) {
+    if (!(await TestSeries.exists({ _id: id }))) {
       return res
         .status(404)
         .json({ success: false, message: "Test series not found" });
@@ -1698,8 +1722,7 @@ export const deleteTestSeries = async (req, res) => {
 export const deleteLiveClass = async (req, res) => {
   try {
     const { id } = req.params;
-    const liveClass = await LiveClass.findById(id);
-    if (!liveClass) {
+    if (!(await LiveClass.exists({ _id: id }))) {
       return res
         .status(404)
         .json({ success: false, message: "Live class not found" });
@@ -1718,35 +1741,4 @@ export const deleteLiveClass = async (req, res) => {
       error: error.message,
     });
   }
-};
-
-export default {
-  getAllEducators,
-  updateEducator,
-  updateEducatorStatus,
-  deleteEducator,
-  getAllStudents,
-  updateStudent,
-  updateStudentStatus,
-  deleteStudent,
-  getAllCourses,
-  updateCourse,
-  updateCourseStatus,
-  deleteCourse,
-  getAllWebinars,
-  updateWebinar,
-  updateWebinarStatus,
-  deleteWebinar,
-  getAllTests,
-  updateTest,
-  updateTestStatus,
-  deleteTest,
-  getAllTestSeries,
-  updateTestSeries,
-  updateTestSeriesStatus,
-  deleteTestSeries,
-  updateLiveClass,
-  updateLiveClassStatus,
-  deleteLiveClass,
-  getPlatformAnalytics,
 };

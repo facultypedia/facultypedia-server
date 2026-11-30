@@ -1,4 +1,3 @@
-import jwt from "jsonwebtoken";
 import { verifyAccessToken } from "../util/token.js";
 
 /**
@@ -25,10 +24,6 @@ export const authenticateSocket = async (socket, next) => {
       // Attach user data to socket
       socket.userId = decoded.sub;
       socket.userRole = decoded.role;
-
-      console.log(
-        `Socket authenticated: User ${socket.userId} (${socket.userRole})`
-      );
 
       next();
     } catch (tokenError) {
@@ -63,32 +58,6 @@ export const studentOnly = (socket, next) => {
 };
 
 /**
- * Middleware to restrict socket connection to educators only
- */
-export const educatorOnly = (socket, next) => {
-  if (socket.userRole !== "educator") {
-    return next(
-      new Error(
-        "Authorization error: Only educators can connect to this socket"
-      )
-    );
-  }
-  next();
-};
-
-/**
- * Middleware to restrict socket connection to admins only
- */
-export const adminOnly = (socket, next) => {
-  if (socket.userRole !== "admin") {
-    return next(
-      new Error("Authorization error: Only admins can connect to this socket")
-    );
-  }
-  next();
-};
-
-/**
  * Middleware to restrict socket connection to admins or educators
  */
 export const adminOrEducatorOnly = (socket, next) => {
@@ -114,13 +83,4 @@ export const studentOrEducatorOnly = (socket, next) => {
     );
   }
   next();
-};
-
-export default {
-  authenticateSocket,
-  studentOnly,
-  educatorOnly,
-  adminOnly,
-  adminOrEducatorOnly,
-  studentOrEducatorOnly,
 };

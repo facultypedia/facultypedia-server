@@ -169,46 +169,6 @@ testSchema.statics.findByEducator = function (educatorId) {
   return this.find({ educatorID: educatorId, isActive: true });
 };
 
-// Static method to find tests by subject
-testSchema.statics.findBySubject = function (subject) {
-  return this.find({
-    subjects: { $in: Array.isArray(subject) ? subject : [subject] },
-    isActive: true,
-  });
-};
-
-// Static method to find tests by specialization
-testSchema.statics.findBySpecialization = function (specialization) {
-  return this.find({
-    specialization: {
-      $in: Array.isArray(specialization) ? specialization : [specialization],
-    },
-    isActive: true,
-  });
-};
-
-// Static method to find tests by class
-testSchema.statics.findByClass = function (className) {
-  return this.find({
-    class: { $in: Array.isArray(className) ? className : [className] },
-    isActive: true,
-  });
-};
-
-// Static method to find test series specific tests
-testSchema.statics.findTestSeriesSpecific = function (testSeriesId) {
-  const filter = { isTestSeriesSpecific: true, isActive: true };
-  if (testSeriesId) {
-    filter.testSeriesID = testSeriesId;
-  }
-  return this.find(filter);
-};
-
-// Static method to find standalone tests (not part of any test series)
-testSchema.statics.findStandalone = function () {
-  return this.find({ isTestSeriesSpecific: false, isActive: true });
-};
-
 // Virtual to get question count
 testSchema.virtual("questionCount").get(function () {
   return this.questions ? this.questions.length : 0;
@@ -296,19 +256,6 @@ testSchema.methods.removeQuestion = function (questionId) {
     this.questions.splice(questionIndex, 1);
   }
   return this.save();
-};
-
-// Method to calculate total marks based on marking type
-testSchema.methods.calculateTotalMarks = async function () {
-  if (this.markingType === "overall") {
-    return this.overallMarks;
-  } else {
-    // For per_question marking, we'd need to populate questions and sum their marks
-    await this.populate("questions", "marks");
-    return this.questions.reduce((total, question) => {
-      return total + (question.marks?.positive || 0);
-    }, 0);
-  }
 };
 
 // Method to get test statistics

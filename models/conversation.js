@@ -150,39 +150,6 @@ conversationSchema.statics.findStudentEducatorConversation = async function (
   ]);
 };
 
-// Static method to get all educator queries (student-educator conversations)
-conversationSchema.statics.getEducatorQueries = async function (educatorId) {
-  return this.find({
-    conversationType: "student_educator",
-    participants: {
-      $elemMatch: { userId: educatorId, userType: "Educator" },
-    },
-    isActive: true,
-  })
-    .populate([
-      {
-        path: "participants.userId",
-        select:
-          "name fullName username email profilePicture image mobileNumber",
-      },
-      {
-        path: "lastMessage",
-        select: "content messageType isRead createdAt sender",
-      },
-    ])
-    .sort({ lastMessageAt: -1 });
-};
-
-// Method to get unread count for a user
-conversationSchema.methods.getUnreadCount = async function (userId) {
-  const Message = mongoose.model("Message");
-  return await Message.countDocuments({
-    conversationId: this._id,
-    "receiver.userId": userId,
-    isRead: false,
-  });
-};
-
 const Conversation = mongoose.model("Conversation", conversationSchema);
 
 export default Conversation;

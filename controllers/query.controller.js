@@ -1,4 +1,5 @@
 import { validationResult } from "express-validator";
+import mongoose from "mongoose";
 import Query from "../models/query.js";
 import Conversation from "../models/conversation.js";
 import Message from "../models/message.js";
@@ -21,8 +22,7 @@ export const createQuery = async (req, res) => {
       req.body;
 
     // Verify student exists
-    const student = await Student.findById(studentId);
-    if (!student) {
+    if (!(await Student.exists({ _id: studentId }))) {
       return res.status(404).json({
         success: false,
         message: "Student not found",
@@ -30,8 +30,7 @@ export const createQuery = async (req, res) => {
     }
 
     // Verify educator exists
-    const educator = await Educator.findById(educatorId);
-    if (!educator) {
+    if (!(await Educator.exists({ _id: educatorId }))) {
       return res.status(404).json({
         success: false,
         message: "Educator not found",
@@ -114,8 +113,7 @@ export const getEducatorQueries = async (req, res) => {
     const { status, search, page, limit } = req.query;
 
     // Verify educator
-    const educator = await Educator.findById(educatorId);
-    if (!educator) {
+    if (!(await Educator.exists({ _id: educatorId }))) {
       return res.status(404).json({
         success: false,
         message: "Educator not found",
@@ -131,23 +129,50 @@ export const getEducatorQueries = async (req, res) => {
     });
 
     // Get message counts for each query
-    const queriesWithMessages = await Promise.all(
-      result.queries.map(async (query) => {
-        const messageCount = await Message.countDocuments({
-          conversationId: query.conversationId,
-        });
-        const unreadCount = await Message.countDocuments({
-          conversationId: query.conversationId,
-          "receiver.userId": educatorId,
-          isRead: false,
-        });
-        return {
-          ...query.toObject(),
-          messageCount,
-          unreadCount,
-        };
-      })
-    );
+    const convIds = result.queries
+      .map((query) => query.conversationId?._id || query.conversationId)
+      .filter(Boolean);
+    const counts = convIds.length
+      ? await Message.aggregate([
+          { $match: { conversationId: { $in: convIds } } },
+          {
+            $group: {
+              _id: "$conversationId",
+              messageCount: { $sum: 1 },
+              unreadCount: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        {
+                          $eq: [
+                            "$receiver.userId",
+                            new mongoose.Types.ObjectId(String(educatorId)),
+                          ],
+                        },
+                        { $eq: ["$isRead", false] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+            },
+          },
+        ])
+      : [];
+    const countMap = new Map(counts.map((c) => [String(c._id), c]));
+
+    const queriesWithMessages = result.queries.map((query) => {
+      const key = query.conversationId?._id || query.conversationId;
+      const m = key ? countMap.get(String(key)) : null;
+      return {
+        ...query.toObject(),
+        messageCount: m?.messageCount || 0,
+        unreadCount: m?.unreadCount || 0,
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -174,8 +199,7 @@ export const getStudentQueries = async (req, res) => {
     const { status, page, limit } = req.query;
 
     // Verify student
-    const student = await Student.findById(studentId);
-    if (!student) {
+    if (!(await Student.exists({ _id: studentId }))) {
       return res.status(404).json({
         success: false,
         message: "Student not found",
@@ -446,15 +470,4 @@ export const deleteQuery = async (req, res) => {
       error: error.message,
     });
   }
-};
-
-export default {
-  createQuery,
-  getEducatorQueries,
-  getStudentQueries,
-  getQueryById,
-  replyToQuery,
-  updateReply,
-  resolveQuery,
-  deleteQuery,
 };

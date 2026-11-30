@@ -12,7 +12,6 @@ import Message from "../models/message.js";
  */
 export const initializeStudentEducatorQueryNamespace = (io) => {
   const chatService = ChatService.getInstance();
-  chatService.setSocketIO(io);
 
   const queryNamespace = io.of("/educator-student-queries");
 
@@ -21,13 +20,6 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
   queryNamespace.use(studentOrEducatorOnly);
 
   queryNamespace.on("connection", async (socket) => {
-    console.log(
-      `✅ User connected to queries: ${socket.userId} (${socket.userRole})`
-    );
-
-    // Store user socket for real-time messaging
-    chatService.setUserSocket(socket.userId, socket.id);
-
     // Send connection confirmation
     socket.emit("connected", {
       userId: socket.userId,
@@ -99,18 +91,14 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
 
         // Update query status if this is educator's first reply
         if (senderType === "Educator") {
-          const query = await Query.findOne({ conversationId });
-          if (query && query.status === "pending") {
-            await query.markAsReplied();
-
-            // Emit query status update to both parties
+          const query = await Query.findOneAndUpdate(
+            { conversationId, status: "pending" },
+            { $set: { status: "replied", lastReplyAt: new Date() } },
+            { new: true }
+          );
+          if (query) {
+            // Emit query status update to the sender
             socket.emit("query_status_updated", {
-              queryId: query._id,
-              status: query.status,
-            });
-
-            // Emit to student
-            chatService.deliverMessage(receiverId, "query_status_updated", {
               queryId: query._id,
               status: query.status,
             });
@@ -122,54 +110,12 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
           message,
           tempId: data.tempId, // For client-side optimistic updates
         });
-
-        console.log(`Message sent in conversation ${conversationId}`);
       } catch (error) {
         console.error("Error sending query message:", error);
         socket.emit("error", {
           message: "Failed to send message",
           error: error.message,
         });
-      }
-    });
-
-    // Handle typing indicator
-    socket.on("typing", async (data) => {
-      try {
-        const { conversationId, receiverId } = data;
-
-        if (!conversationId || !receiverId) {
-          return;
-        }
-
-        await chatService.emitTyping(
-          socket.userId,
-          receiverId,
-          conversationId,
-          true
-        );
-      } catch (error) {
-        console.error("Error handling typing indicator:", error);
-      }
-    });
-
-    // Handle stop typing
-    socket.on("stop_typing", async (data) => {
-      try {
-        const { conversationId, receiverId } = data;
-
-        if (!conversationId || !receiverId) {
-          return;
-        }
-
-        await chatService.emitTyping(
-          socket.userId,
-          receiverId,
-          conversationId,
-          false
-        );
-      } catch (error) {
-        console.error("Error handling stop typing:", error);
       }
     });
 
@@ -191,8 +137,6 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
           messageId,
           readAt: message.readAt,
         });
-
-        console.log(`Message ${messageId} marked as read`);
       } catch (error) {
         console.error("Error marking message as read:", error);
         socket.emit("error", {
@@ -222,10 +166,6 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
         socket.emit("all_marked_read", {
           conversationId,
         });
-
-        console.log(
-          `All messages in conversation ${conversationId} marked as read`
-        );
       } catch (error) {
         console.error("Error marking all messages as read:", error);
         socket.emit("error", {
@@ -291,24 +231,10 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
 
         await query.markAsResolved();
 
-        // Emit to both parties
         socket.emit("query_resolved", {
           queryId: query._id,
           status: query.status,
         });
-
-        // Emit to the other party
-        const otherUserId =
-          socket.userId.toString() === query.studentId.toString()
-            ? query.educatorId
-            : query.studentId;
-
-        chatService.deliverMessage(otherUserId.toString(), "query_resolved", {
-          queryId: query._id,
-          status: query.status,
-        });
-
-        console.log(`Query ${queryId} marked as resolved`);
       } catch (error) {
         console.error("Error resolving query:", error);
         socket.emit("error", {
@@ -317,19 +243,7 @@ export const initializeStudentEducatorQueryNamespace = (io) => {
         });
       }
     });
-
-    // Handle disconnect
-    socket.on("disconnect", () => {
-      console.log(
-        `❌ User disconnected from queries: ${socket.userId} (${socket.userRole})`
-      );
-      chatService.removeUserSocket(socket.userId);
-    });
   });
 
   console.log("✅ Student-Educator Query namespace initialized");
-};
-
-export default {
-  initializeStudentEducatorQueryNamespace,
 };

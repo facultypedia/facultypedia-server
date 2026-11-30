@@ -2,6 +2,7 @@ import Question from "../models/question.js";
 import Educator from "../models/educator.js";
 import { validationResult } from "express-validator";
 import { parse } from "csv-parse/sync";
+import { escapeRegex } from "../util/regex.js";
 
 // Create a new question
 export const createQuestion = async (req, res) => {
@@ -141,9 +142,9 @@ export const getAllQuestions = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { tags: { $regex: search, $options: "i" } },
-        { topics: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { tags: { $regex: escapeRegex(search), $options: "i" } },
+        { topics: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -154,16 +155,16 @@ export const getAllQuestions = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "asc" ? 1 : -1;
 
-    // Get questions with population
-    const questions = await Question.find(filter)
-      .populate("educatorId", "fullName username email")
-      .populate("tests", "title")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    // Get total count for pagination
-    const totalQuestions = await Question.countDocuments(filter);
+    // Get questions with population and total count for pagination
+    const [questions, totalQuestions] = await Promise.all([
+      Question.find(filter)
+        .populate("educatorId", "fullName username email")
+        .populate("tests", "title")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Question.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalQuestions / parseInt(limit));
 
     res.status(200).json({
@@ -812,29 +813,28 @@ export const removeQuestionFromTest = async (req, res) => {
 // Get question statistics
 export const getQuestionStatistics = async (req, res) => {
   try {
-    const totalQuestions = await Question.countDocuments({ isActive: true });
-
-    const byDifficulty = await Question.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: "$difficulty", count: { $sum: 1 } } },
-    ]);
-
-    const byType = await Question.aggregate([
-      { $match: { isActive: true } },
-      { $group: { _id: "$questionType", count: { $sum: 1 } } },
-    ]);
-
-    const bySubject = await Question.aggregate([
-      { $match: { isActive: true } },
-      { $unwind: "$subject" },
-      { $group: { _id: "$subject", count: { $sum: 1 } } },
-    ]);
-
-    const bySpecialization = await Question.aggregate([
-      { $match: { isActive: true } },
-      { $unwind: "$specialization" },
-      { $group: { _id: "$specialization", count: { $sum: 1 } } },
-    ]);
+    const [totalQuestions, byDifficulty, byType, bySubject, bySpecialization] =
+      await Promise.all([
+        Question.countDocuments({ isActive: true }),
+        Question.aggregate([
+          { $match: { isActive: true } },
+          { $group: { _id: "$difficulty", count: { $sum: 1 } } },
+        ]),
+        Question.aggregate([
+          { $match: { isActive: true } },
+          { $group: { _id: "$questionType", count: { $sum: 1 } } },
+        ]),
+        Question.aggregate([
+          { $match: { isActive: true } },
+          { $unwind: "$subject" },
+          { $group: { _id: "$subject", count: { $sum: 1 } } },
+        ]),
+        Question.aggregate([
+          { $match: { isActive: true } },
+          { $unwind: "$specialization" },
+          { $group: { _id: "$specialization", count: { $sum: 1 } } },
+        ]),
+      ]);
 
     res.status(200).json({
       success: true,

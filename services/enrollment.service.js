@@ -47,14 +47,6 @@ const PRODUCT_TYPES = {
   },
 };
 
-export const getStudentById = async (studentId) => {
-  const student = await Student.findById(studentId);
-  if (!student || !student.isActive) {
-    throw new Error("Student not found or inactive");
-  }
-  return student;
-};
-
 export const getProductDetails = async (productType, productId) => {
   const config = PRODUCT_TYPES[productType];
   if (!config) {

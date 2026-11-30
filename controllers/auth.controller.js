@@ -82,15 +82,12 @@ const sendVerificationCode = async ({ user, role }) => {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    console.log(`[OTP] Sending verification code to ${normalizedEmail} (${role}), OTP: ${otp}`);
-    
     await sendEmailVerificationOtp({
       to: normalizedEmail,
       otp,
       userType: role,
     });
 
-    console.log(`[OTP] Successfully sent verification code to ${normalizedEmail}`);
     return { sent: true };
   } catch (error) {
     console.error("Error sending verification code:", error);
@@ -615,7 +612,7 @@ export const loginEducator = async (req, res) => {
 
     if (!educator) {
       // Check if student exists with this email
-      const student = await Student.findOne({ email: normalizedEmail });
+      const student = await Student.exists({ email: normalizedEmail });
       if (student) {
         return res.status(403).json({
           success: false,
@@ -758,7 +755,7 @@ export const loginStudent = async (req, res) => {
 
     if (!student) {
       // Check if educator exists with this email
-      const educator = await Educator.findOne({ email: normalizedEmail });
+      const educator = await Educator.exists({ email: normalizedEmail });
       if (educator) {
         return res.status(403).json({
           success: false,
@@ -1113,8 +1110,6 @@ export const requestPasswordReset = async (req, res) => {
     const isEducator = role === "educator";
     const Model = isEducator ? Educator : Student;
     const userModelName = isEducator ? "Educator" : "Student";
-    // Let OTP flow work naturally even in dev mode to test full functionality
-    const isDevMode = process.env.NODE_ENV !== "production";
 
     const user = await Model.findOne({ email: normalizedEmail });
 
@@ -1189,50 +1184,39 @@ export const resetPassword = async (req, res) => {
     const { email, userType, otp, newPassword } = req.body;
     const normalizedEmail = email?.toLowerCase?.();
     const role = (userType || "").toLowerCase();
-    // Enforce OTP universally to simulate production
-    const isDevMode = false;
 
-    // In dev mode, allow password reset without OTP verification
-    if (!isDevMode) {
-      const tokenDoc = await PasswordResetToken.findOne({
-        email: normalizedEmail,
-        role,
+    const tokenDoc = await PasswordResetToken.findOne({
+      email: normalizedEmail,
+      role,
+    });
+
+    if (!tokenDoc) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid or expired OTP",
       });
-
-      if (!tokenDoc) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid or expired OTP",
-        });
-      }
-
-      const now = new Date();
-      if (tokenDoc.expiresAt <= now) {
-        await PasswordResetToken.deleteOne({ _id: tokenDoc._id });
-        return res.status(400).json({
-          success: false,
-          message: "OTP expired. Please request a new one.",
-        });
-      }
-
-      const hashedOtp = hashToken(otp);
-      if (hashedOtp !== tokenDoc.otpHash) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid OTP",
-        });
-      }
-
-      // Delete token after successful verification in production
-      await PasswordResetToken.deleteOne({ _id: tokenDoc._id });
-    } else {
-      // In dev mode, log that OTP is being bypassed
-      console.log(
-        `[DEV MODE] Password reset OTP bypassed for ${normalizedEmail} (${role})`
-      );
     }
 
-    // Find user (works in both dev and production mode)
+    const now = new Date();
+    if (tokenDoc.expiresAt <= now) {
+      await PasswordResetToken.deleteOne({ _id: tokenDoc._id });
+      return res.status(400).json({
+        success: false,
+        message: "OTP expired. Please request a new one.",
+      });
+    }
+
+    const hashedOtp = hashToken(otp);
+    if (hashedOtp !== tokenDoc.otpHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP",
+      });
+    }
+
+    // One-time OTP: delete it once verified.
+    await PasswordResetToken.deleteOne({ _id: tokenDoc._id });
+
     const isEducator = role === "educator";
     const Model = isEducator ? Educator : Student;
     const userQuery = Model.findOne({ email: normalizedEmail });
@@ -1260,9 +1244,7 @@ export const resetPassword = async (req, res) => {
 
     res.status(200).json({
       success: true,
-      message: isDevMode
-        ? "Password reset successful (dev mode - OTP bypassed)"
-        : "Password reset successful",
+      message: "Password reset successful",
     });
   } catch (error) {
     console.error("Error during password reset:", error);
@@ -1416,7 +1398,7 @@ export const requestPreSignupVerification = async (req, res) => {
     const Model = isEducator ? Educator : Student;
 
     // Check if user already exists
-    const existingUser = await Model.findOne({ email: normalizedEmail });
+    const existingUser = await Model.exists({ email: normalizedEmail });
     if (existingUser) {
       return res.status(409).json({
         success: false,
@@ -1465,15 +1447,11 @@ export const requestPreSignupVerification = async (req, res) => {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    console.log(`[OTP] Sending pre-signup verification code to ${normalizedEmail} (${role}), OTP: ${otp}`);
-
     await sendEmailVerificationOtp({
       to: normalizedEmail,
       otp,
       userType: role,
     });
-
-    console.log(`[OTP] Successfully sent pre-signup verification code to ${normalizedEmail}`);
 
     res.status(200).json({
       success: true,
@@ -1725,67 +1703,6 @@ export const adminLogin = async (req, res) => {
     });
   } catch (error) {
     console.error("Error during admin login:", error);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message,
-    });
-  }
-};
-
-export const adminSignup = async (req, res) => {
-  try {
-    if (handleValidationErrors(req, res)) {
-      return;
-    }
-
-    // Check if super admin already exists
-    const existingSuperAdmin = await Admin.findOne({ isSuperAdmin: true });
-    if (existingSuperAdmin) {
-      return res.status(403).json({
-        success: false,
-        message: "Super admin already exists. Only one super admin is allowed.",
-      });
-    }
-
-    const { username, email, password, fullName } = req.body;
-
-    // Check for existing admin with same email or username
-    const existingAdmin = await Admin.findOne({
-      $or: [{ email }, { username }],
-    });
-
-    if (existingAdmin) {
-      return res.status(409).json({
-        success: false,
-        message: "Admin with this email or username already exists",
-      });
-    }
-
-    const admin = new Admin({
-      username,
-      email,
-      password,
-      fullName,
-      isSuperAdmin: true,
-      status: "active",
-    });
-
-    await admin.save();
-
-    const { accessToken, refreshToken } = await issueAdminTokens(admin._id);
-
-    res.status(201).json({
-      success: true,
-      message: "Super admin created successfully",
-      data: {
-        admin: sanitizeAdmin(admin),
-        accessToken,
-        refreshToken,
-      },
-    });
-  } catch (error) {
-    console.error("Error during admin signup:", error);
     res.status(500).json({
       success: false,
       message: "Internal server error",

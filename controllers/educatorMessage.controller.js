@@ -1,7 +1,6 @@
 import { validationResult } from "express-validator";
 import Educator from "../models/educator.js";
 import Notification from "../models/notification.js";
-import notificationService from "../services/notification.service.js";
 
 // Send broadcast message to all followers
 export const sendBroadcastMessage = async (req, res) => {
@@ -28,7 +27,7 @@ export const sendBroadcastMessage = async (req, res) => {
 
     const educator = await Educator.findById(id)
       .select("fullName username followers")
-      .populate("followers", "preferences deviceToken");
+      .populate("followers", "_id");
 
     if (!educator) {
       return res.status(404).json({
@@ -45,8 +44,8 @@ export const sendBroadcastMessage = async (req, res) => {
     }
 
     // Create notifications for all followers
-    const notificationPromises = educator.followers.map(async (follower) => {
-      const notification = new Notification({
+    const createdNotifications = await Notification.insertMany(
+      educator.followers.map((follower) => ({
         recipient: follower._id,
         sender: educator._id,
         type: "broadcast_message",
@@ -56,29 +55,8 @@ export const sendBroadcastMessage = async (req, res) => {
           contentTitle: title,
         },
         deliveredAt: new Date(),
-      });
-
-      return await notification.save();
-    });
-
-    const createdNotifications = await Promise.all(notificationPromises);
-
-    // Send real-time notifications via socket
-    const io = notificationService.getSocketIO();
-    if (io) {
-      educator.followers.forEach((follower) => {
-        const followerIdStr = follower._id.toString();
-
-        // Emit to the notifications namespace for this student
-        io.of("/notifications")
-          .to(followerIdStr)
-          .emit("notification", {
-            notification: createdNotifications.find(
-              (n) => n.recipient.toString() === followerIdStr
-            ),
-          });
-      });
-    }
+      }))
+    );
 
     res.status(200).json({
       success: true,
@@ -115,63 +93,64 @@ export const getBroadcastHistory = async (req, res) => {
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
     // Get unique broadcast messages (group by title and message)
-    const broadcasts = await Notification.aggregate([
-      {
-        $match: {
-          sender: req.educator._id,
-          type: "broadcast_message",
-        },
-      },
-      {
-        $group: {
-          _id: {
-            title: "$title",
-            message: "$message",
-            createdAt: "$createdAt",
-          },
-          count: { $sum: 1 },
-          firstNotification: { $first: "$$ROOT" },
-        },
-      },
-      {
-        $sort: { "_id.createdAt": -1 },
-      },
-      {
-        $skip: skip,
-      },
-      {
-        $limit: parseInt(limit),
-      },
-      {
-        $project: {
-          _id: "$firstNotification._id",
-          title: "$_id.title",
-          message: "$_id.message",
-          recipientCount: "$count",
-          sentAt: "$_id.createdAt",
-        },
-      },
-    ]);
-
-    const totalBroadcasts = await Notification.aggregate([
-      {
-        $match: {
-          sender: req.educator._id,
-          type: "broadcast_message",
-        },
-      },
-      {
-        $group: {
-          _id: {
-            title: "$title",
-            message: "$message",
-            createdAt: "$createdAt",
+    const [broadcasts, totalBroadcasts] = await Promise.all([
+      Notification.aggregate([
+        {
+          $match: {
+            sender: req.educator._id,
+            type: "broadcast_message",
           },
         },
-      },
-      {
-        $count: "total",
-      },
+        {
+          $group: {
+            _id: {
+              title: "$title",
+              message: "$message",
+              createdAt: "$createdAt",
+            },
+            count: { $sum: 1 },
+            firstNotification: { $first: "$$ROOT" },
+          },
+        },
+        {
+          $sort: { "_id.createdAt": -1 },
+        },
+        {
+          $skip: skip,
+        },
+        {
+          $limit: parseInt(limit),
+        },
+        {
+          $project: {
+            _id: "$firstNotification._id",
+            title: "$_id.title",
+            message: "$_id.message",
+            recipientCount: "$count",
+            sentAt: "$_id.createdAt",
+          },
+        },
+      ]),
+      Notification.aggregate([
+        {
+          $match: {
+            sender: req.educator._id,
+            type: "broadcast_message",
+          },
+        },
+        {
+          $group: {
+            _id: {
+              title: "$title",
+              message: "$message",
+              createdAt: "$createdAt",
+            },
+          },
+        },
+        {
+          $count: "total",
+        },
+      ]),
     ]);
 
     const total = totalBroadcasts.length > 0 ? totalBroadcasts[0].total : 0;
@@ -199,9 +178,4 @@ export const getBroadcastHistory = async (req, res) => {
       error: error.message,
     });
   }
-};
-
-export default {
-  sendBroadcastMessage,
-  getBroadcastHistory,
 };

@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { validationResult } from "express-validator";
 import Educator from "../models/educator.js";
 import { generateUniqueSlug } from "../util/slugHelper.js";
+import { escapeRegex } from "../util/regex.js";
 
 // Create a new test
 export const createTest = async (req, res) => {
@@ -183,41 +184,41 @@ export const getAllTests = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
     // Calculate pagination
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    // Get tests with population
-    const tests = await Test.find(filter)
-      .populate({
-        path: "educatorID",
-        select: "name email",
-        strictPopulate: false,
-      })
-      .populate({
-        path: "testSeriesID",
-        select: "title description",
-        strictPopulate: false,
-      })
-      .populate({
-        path: "questions",
-        select: "title difficulty marks",
-        strictPopulate: false,
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit))
-      .lean();
+    const [tests, totalTests] = await Promise.all([
+      // Get tests with population
+      Test.find(filter)
+        .populate({
+          path: "educatorID",
+          select: "name email",
+          strictPopulate: false,
+        })
+        .populate({
+          path: "testSeriesID",
+          select: "title description",
+          strictPopulate: false,
+        })
+        .populate({
+          path: "questions",
+          select: "title difficulty marks",
+          strictPopulate: false,
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit))
+        .lean(),
 
-    // Get total count for pagination
-    const totalTests = await Test.countDocuments(filter);
+      // Get total count for pagination
+      Test.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalTests / parseInt(limit));
-
-    console.log("Found tests:", tests.length, "Total tests:", totalTests);
 
     res.status(200).json({
       success: true,
@@ -525,17 +526,18 @@ export const getTestsByEducator = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const tests = await Test.findByEducator(educatorId)
-      .populate("testSeriesID", "title description")
-      .populate("questions", "title difficulty")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalTests = await Test.countDocuments({
-      educatorID: educatorId,
-      isActive: true,
-    });
+    const [tests, totalTests] = await Promise.all([
+      Test.findByEducator(educatorId)
+        .populate("testSeriesID", "title description")
+        .populate("questions", "title difficulty")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Test.countDocuments({
+        educatorID: educatorId,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -551,91 +553,6 @@ export const getTestsByEducator = async (req, res) => {
     });
   } catch (error) {
     console.error("Error fetching educator tests:", error);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message,
-    });
-  }
-};
-
-// Get test series specific tests
-export const getTestSeriesSpecificTests = async (req, res) => {
-  try {
-    const { testSeriesId } = req.params;
-    const { page = 1, limit = 10 } = req.query;
-
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-
-    const tests = await Test.findTestSeriesSpecific(testSeriesId)
-      .populate("educatorID", "name email")
-      .populate("testSeriesID", "title description")
-      .populate("questions", "title difficulty")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalTests = await Test.countDocuments({
-      testSeriesID: testSeriesId,
-      isTestSeriesSpecific: true,
-      isActive: true,
-    });
-
-    res.status(200).json({
-      success: true,
-      message: "Test series specific tests retrieved successfully",
-      data: {
-        tests,
-        pagination: {
-          currentPage: parseInt(page),
-          totalPages: Math.ceil(totalTests / parseInt(limit)),
-          totalTests,
-        },
-      },
-    });
-  } catch (error) {
-    console.error("Error fetching test series specific tests:", error);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message,
-    });
-  }
-};
-
-// Get standalone tests (not part of any test series)
-export const getStandaloneTests = async (req, res) => {
-  try {
-    const { page = 1, limit = 10 } = req.query;
-
-    const skip = (parseInt(page) - 1) * parseInt(limit);
-
-    const tests = await Test.findStandalone()
-      .populate("educatorID", "name email")
-      .populate("questions", "title difficulty")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalTests = await Test.countDocuments({
-      isTestSeriesSpecific: false,
-      isActive: true,
-    });
-
-    res.status(200).json({
-      success: true,
-      message: "Standalone tests retrieved successfully",
-      data: {
-        tests,
-        pagination: {
-          currentPage: parseInt(page),
-          totalPages: Math.ceil(totalTests / parseInt(limit)),
-          totalTests,
-        },
-      },
-    });
-  } catch (error) {
-    console.error("Error fetching standalone tests:", error);
     res.status(500).json({
       success: false,
       message: "Internal server error",
@@ -785,22 +702,23 @@ export const getTestsByTestSeries = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const tests = await Test.find({
-      testSeriesID: testSeriesId,
-      isTestSeriesSpecific: true,
-      isActive: true,
-    })
-      .populate("educatorID", "name email")
-      .populate("questions", "title difficulty")
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalTests = await Test.countDocuments({
-      testSeriesID: testSeriesId,
-      isTestSeriesSpecific: true,
-      isActive: true,
-    });
+    const [tests, totalTests] = await Promise.all([
+      Test.find({
+        testSeriesID: testSeriesId,
+        isTestSeriesSpecific: true,
+        isActive: true,
+      })
+        .populate("educatorID", "name email")
+        .populate("questions", "title difficulty")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Test.countDocuments({
+        testSeriesID: testSeriesId,
+        isTestSeriesSpecific: true,
+        isActive: true,
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -830,7 +748,7 @@ export const getTestQuestions = async (req, res) => {
     const { id } = req.params;
     const { page = 1, limit = 20 } = req.query;
 
-    const test = await Test.findById(id);
+    const test = await Test.findById(id).select("questions").lean();
 
     if (!test) {
       return res.status(404).json({
@@ -852,7 +770,7 @@ export const getTestQuestions = async (req, res) => {
       })
       .select("questions");
 
-    const totalQuestions = test.questions.length;
+    const totalQuestions = (test.questions || []).length;
 
     res.status(200).json({
       success: true,
@@ -880,22 +798,4 @@ export const getTestQuestions = async (req, res) => {
 export const getFilteredTests = async (req, res) => {
   // This is the same as getAllTests but with more advanced filtering
   return getAllTests(req, res);
-};
-
-export default {
-  createTest,
-  getAllTests,
-  getTestById,
-  getTestBySlug,
-  updateTest,
-  deleteTest,
-  addQuestionToTest,
-  removeQuestionFromTest,
-  getTestsByEducator,
-  getTestsByTestSeries,
-  getTestQuestions,
-  getTestSeriesSpecificTests,
-  getStandaloneTests,
-  getTestStatistics,
-  getFilteredTests,
 };

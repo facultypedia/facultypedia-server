@@ -37,15 +37,15 @@ const buildPublicId = (originalName = "", prefix = "file") => {
   return `${normalized}-${Date.now()}`;
 };
 
-const isAllowedImageMimeType = (mimeType) => {
-  const allowed = [
-    "image/jpeg",
-    "image/jpg",
-    "image/png",
-    "image/webp",
-  ];
-  return allowed.includes((mimeType || "").toLowerCase());
-};
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+  "image/webp",
+]);
+
+const isAllowedImageMimeType = (mimeType) =>
+  ALLOWED_IMAGE_MIME_TYPES.has((mimeType || "").toLowerCase());
 
 // ============================================
 // ImageKit Upload Functions
@@ -128,34 +128,6 @@ export const deleteImageKitAsset = async (fileId) => {
   }
 };
 
-/**
- * Delete a file from ImageKit by URL (extracts fileId from URL or uses bulk delete)
- * @param {string} url - ImageKit file URL
- * @returns {Promise<void>}
- */
-export const deleteImageKitAssetByUrl = async (url) => {
-  if (!url) return;
-
-  try {
-    // Extract file path from URL for searching
-    const urlObj = new URL(url);
-    const pathParts = urlObj.pathname.split('/');
-    const fileName = pathParts[pathParts.length - 1];
-
-    // Search for the file by name
-    const files = await imagekit.listFiles({
-      name: fileName,
-      limit: 1,
-    });
-
-    if (files && files.length > 0) {
-      await imagekit.deleteFile(files[0].fileId);
-    }
-  } catch (error) {
-    console.error("Failed to delete ImageKit asset by URL", error);
-  }
-};
-
 // ============================================
 // Multer Middleware Configurations
 // ============================================
@@ -198,15 +170,6 @@ export const uploadEducatorImage = multer({
   fileFilter: imageFileFilter,
 });
 
-// Course image upload middleware
-export const uploadCourseImage = multer({
-  storage: memoryStorage,
-  limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB
-  },
-  fileFilter: imageFileFilter,
-});
-
 // Generic image upload middleware (for tests, misc, etc.)
 export const uploadGenericImage = multer({
   storage: memoryStorage,
@@ -229,58 +192,6 @@ export const uploadStudyMaterialDoc = multer({
 // ============================================
 // Upload Processing Functions (Post-Multer)
 // ============================================
-
-/**
- * Process educator image upload after multer
- * @param {Object} file - Multer file object
- * @returns {Promise<Object>} - Upload result with url and fileId
- */
-export const processEducatorImageUpload = async (file) => {
-  if (!file?.buffer) {
-    throw new Error("No file buffer provided");
-  }
-
-  const result = await uploadImageToImageKit(
-    file.buffer,
-    file.originalname,
-    "facultypedia/educators",
-    { width: 800, height: 800, crop: "limit" }
-  );
-
-  return {
-    url: result.transformedUrl || result.url,
-    fileId: result.fileId,
-    publicId: result.fileId,
-    originalUrl: result.url,
-    name: result.name,
-  };
-};
-
-/**
- * Process course image upload after multer
- * @param {Object} file - Multer file object
- * @returns {Promise<Object>} - Upload result with url and fileId
- */
-export const processCourseImageUpload = async (file) => {
-  if (!file?.buffer) {
-    throw new Error("No file buffer provided");
-  }
-
-  const result = await uploadImageToImageKit(
-    file.buffer,
-    file.originalname,
-    "facultypedia/courses",
-    { width: 1280, height: 720, crop: "limit" }
-  );
-
-  return {
-    url: result.transformedUrl || result.url,
-    fileId: result.fileId,
-    publicId: result.fileId,
-    originalUrl: result.url,
-    name: result.name,
-  };
-};
 
 /**
  * Process generic image upload after multer (type-based folder selection)
@@ -326,6 +237,14 @@ export const processGenericImageUpload = async (file, type = "misc") => {
 };
 
 /**
+ * Process educator image upload after multer
+ * @param {Object} file - Multer file object
+ * @returns {Promise<Object>} - Upload result with url and fileId
+ */
+export const processEducatorImageUpload = (file) =>
+  processGenericImageUpload(file, "educator");
+
+/**
  * Process study material PDF upload after multer
  * @param {Object} file - Multer file object with buffer
  * @returns {Promise<Object>} - Upload result compatible with previous Cloudinary response
@@ -360,6 +279,3 @@ export const uploadStudyMaterialPdfBuffer = async (file) => {
 
 // Alias for backward compatibility with Cloudinary delete function
 export const deleteCloudinaryAsset = deleteImageKitAsset;
-
-// Export the imagekit instance for direct access if needed
-export default imagekit;

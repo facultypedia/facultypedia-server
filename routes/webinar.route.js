@@ -1,7 +1,5 @@
 import express from "express";
-import fs from "fs";
-import path from "path";
-import multer from "multer";
+import { introVideoUpload as videoUpload } from "../util/introVideoUpload.js";
 const router = express.Router();
 
 import {
@@ -42,31 +40,6 @@ import {
   validateEducatorIdParam,
   bulkCreateWebinarsValidation,
 } from "../util/validation.js";
-
-const ensureUploadDir = () => {
-  const uploadDir = path.join(process.cwd(), "tmp", "uploads");
-  fs.mkdirSync(uploadDir, { recursive: true });
-  return uploadDir;
-};
-
-const videoUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, cb) => {
-      try {
-        cb(null, ensureUploadDir());
-      } catch (error) {
-        cb(error, "");
-      }
-    },
-    filename: (_req, file, cb) => {
-      const ext = path.extname(file?.originalname || "");
-      cb(null, `${Date.now()}-${file.fieldname}${ext}`);
-    },
-  }),
-  limits: {
-    fileSize: 500 * 1024 * 1024, // 500MB cap for intro videos
-  },
-});
 
 // Validation middleware for creating webinar
 const createWebinarValidation = [

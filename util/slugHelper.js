@@ -15,7 +15,7 @@ export const generateUniqueSlug = async (Model, title, excludeId = null) => {
       query._id = { $ne: excludeId };
     }
     
-    const existingDoc = await Model.findOne(query);
+    const existingDoc = await Model.exists(query);
     if (existingDoc) {
       // If it exists, append a random string
       const randomSuffix = crypto.randomBytes(3).toString("hex");

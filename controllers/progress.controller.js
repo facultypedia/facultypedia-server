@@ -82,7 +82,9 @@ export const getCourseProgress = async (req, res) => {
     const progressEntries = await VideoProgress.find({
       studentId,
       courseId,
-    });
+    })
+      .select('videoId isCompleted completedAt')
+      .lean();
 
     // Create a map of videoId -> completion status
     const completedVideos = {};
@@ -124,27 +126,27 @@ export const getCourseProgress = async (req, res) => {
 const updateCourseProgressPercentage = async (studentId, courseId) => {
   try {
     // Get total videos for the course
-    const course = await Course.findById(courseId);
+    const course = await Course.findById(courseId).select('videos').lean();
     if (!course) return;
 
     // Count embedded videos
     const embeddedVideosCount = Array.isArray(course.videos) ? course.videos.length : 0;
 
-    // Count assigned videos from Video model
-    const assignedVideosCount = await Video.countDocuments({
-      courseId: courseId,
-      isCourseSpecific: true,
-    });
+    // Count assigned videos from Video model and completed videos
+    const [assignedVideosCount, completedVideosCount] = await Promise.all([
+      Video.countDocuments({
+        courseId: courseId,
+        isCourseSpecific: true,
+      }),
+      VideoProgress.countDocuments({
+        studentId,
+        courseId,
+        isCompleted: true,
+      }),
+    ]);
 
     const totalVideos = embeddedVideosCount + assignedVideosCount;
     if (totalVideos === 0) return;
-
-    // Get completed videos count
-    const completedVideosCount = await VideoProgress.countDocuments({
-      studentId,
-      courseId,
-      isCompleted: true,
-    });
 
     // Calculate percentage
     const progressPercentage = Math.round((completedVideosCount / totalVideos) * 100);

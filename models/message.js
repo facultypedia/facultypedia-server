@@ -85,6 +85,7 @@ const messageSchema = new mongoose.Schema(
 messageSchema.index({ conversationId: 1, createdAt: -1 });
 messageSchema.index({ "sender.userId": 1 });
 messageSchema.index({ "receiver.userId": 1, isRead: 1 });
+messageSchema.index({ conversationId: 1, "receiver.userId": 1, isRead: 1 });
 messageSchema.index({ createdAt: -1 });
 
 // Update conversation's lastMessage when a message is saved
@@ -117,22 +118,23 @@ messageSchema.statics.findByConversation = async function (
 ) {
   const skip = (page - 1) * limit;
 
-  const messages = await this.find({ conversationId })
-    .populate([
-      {
-        path: "sender.userId",
-        select: "fullName username email profilePicture image",
-      },
-      {
-        path: "receiver.userId",
-        select: "fullName username email profilePicture image",
-      },
-    ])
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
-
-  const total = await this.countDocuments({ conversationId });
+  const [messages, total] = await Promise.all([
+    this.find({ conversationId })
+      .populate([
+        {
+          path: "sender.userId",
+          select: "fullName username email profilePicture image",
+        },
+        {
+          path: "receiver.userId",
+          select: "fullName username email profilePicture image",
+        },
+      ])
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit),
+    this.countDocuments({ conversationId }),
+  ]);
 
   return {
     messages: messages.reverse(), // Reverse to show oldest first

@@ -1,5 +1,4 @@
 import notificationService from "../services/notification.service.js";
-import { validationResult } from "express-validator";
 
 /**
  * Get all notifications for a student
@@ -164,13 +163,4 @@ export const cleanupOldNotifications = async (req, res) => {
       error: error.message,
     });
   }
-};
-
-export default {
-  getNotifications,
-  getUnreadCount,
-  markAsRead,
-  markAllAsRead,
-  deleteNotification,
-  cleanupOldNotifications,
 };

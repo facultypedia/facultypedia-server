@@ -471,14 +471,6 @@ educatorSchema.methods.comparePassword = async function (candidatePassword) {
   }
 };
 
-// Method to generate slug from username
-educatorSchema.methods.generateSlug = function () {
-  return this.username
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-};
-
 // Static method to find educators by specialization
 educatorSchema.statics.findBySpecialization = function (specialization) {
   return this.find({
@@ -511,14 +503,6 @@ educatorSchema.statics.findByMinRating = function (minRating) {
     "rating.average": { $gte: minRating },
     status: "active",
   }).sort({ "rating.average": -1 });
-};
-
-// Static method to search educators by name or username
-educatorSchema.statics.searchByName = function (searchTerm) {
-  return this.find({
-    $text: { $search: searchTerm },
-    status: "active",
-  }).select("score", { score: { $meta: "textScore" } });
 };
 
 // Virtual to get follower count

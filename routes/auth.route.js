@@ -13,7 +13,6 @@ import {
   requestPreSignupVerification,
   verifyEmail,
   adminLogin,
-  adminSignup,
   logoutAdmin,
   getCurrentAdminProfile,
 } from "../controllers/auth.controller.js";
@@ -45,20 +44,6 @@ const adminAuthValidation = [
   body("password")
     .isLength({ min: 8 })
     .withMessage("Password must be at least 8 characters"),
-];
-
-const adminSignupValidation = [
-  ...adminAuthValidation,
-  body("username")
-    .isLength({ min: 3, max: 30 })
-    .withMessage("Username must be between 3 and 30 characters")
-    .matches(/^[a-z0-9_]+$/)
-    .withMessage(
-      "Username can only contain lowercase letters, numbers, and underscores"
-    ),
-  body("fullName")
-    .isLength({ min: 3, max: 100 })
-    .withMessage("Full name must be between 3 and 100 characters"),
 ];
 
 // Educator routes
@@ -93,8 +78,7 @@ router.post(
 );
 router.post("/verify-email", emailVerificationConfirmValidation, verifyEmail);
 
-// Admin routes
-router.post("/admin-signup", adminSignupValidation, adminSignup);
+// Admin routes (admins are created with `npm run seed:admin`, not over HTTP)
 router.post("/admin-login", adminAuthValidation, adminLogin);
 router.post("/admin-logout", validateRefreshTokenBody, logoutAdmin);
 router.get("/admin/me", authenticateAdmin, getCurrentAdminProfile);

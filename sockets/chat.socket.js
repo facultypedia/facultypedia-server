@@ -3,8 +3,6 @@ import {
   adminOrEducatorOnly,
 } from "../middleware/socket.auth.middleware.js";
 import ChatService from "../services/chat.service.js";
-import Admin from "../models/admin.js";
-import Educator from "../models/educator.js";
 
 /**
  * Initialize the admin-educator chat namespace
@@ -12,7 +10,6 @@ import Educator from "../models/educator.js";
  */
 export const initializeChatNamespace = (io) => {
   const chatService = ChatService.getInstance();
-  chatService.setSocketIO(io);
 
   const chatNamespace = io.of("/admin-educator-chat");
 
@@ -21,13 +18,6 @@ export const initializeChatNamespace = (io) => {
   chatNamespace.use(adminOrEducatorOnly);
 
   chatNamespace.on("connection", async (socket) => {
-    console.log(
-      `✅ User connected to chat: ${socket.userId} (${socket.userRole})`
-    );
-
-    // Store user socket for real-time messaging
-    chatService.setUserSocket(socket.userId, socket.id);
-
     // Send connection confirmation
     socket.emit("connected", {
       userId: socket.userId,
@@ -84,42 +74,12 @@ export const initializeChatNamespace = (io) => {
 
         // Emit confirmation to sender
         socket.emit("message_sent", { message });
-
-        console.log(
-          `📨 Message sent from ${socket.userId} to ${receiverId} in conversation ${conversationId}`
-        );
       } catch (error) {
         console.error("Error handling send_message:", error);
         socket.emit("error", {
           message: "Failed to send message",
           error: error.message,
         });
-      }
-    });
-
-    // Handle typing indicator
-    socket.on("typing", async (data) => {
-      try {
-        const { conversationId, receiverId, isTyping } = data;
-
-        if (!conversationId || !receiverId) {
-          return;
-        }
-
-        chatService.emitTyping(
-          socket.userId,
-          receiverId,
-          conversationId,
-          isTyping
-        );
-
-        console.log(
-          `⌨️  User ${socket.userId} is ${
-            isTyping ? "typing" : "stopped typing"
-          } in conversation ${conversationId}`
-        );
-      } catch (error) {
-        console.error("Error handling typing indicator:", error);
       }
     });
 
@@ -137,15 +97,11 @@ export const initializeChatNamespace = (io) => {
 
         const message = await chatService.markAsRead(messageId, socket.userId);
 
-        // Emit confirmation to sender (read receipt already emitted in service)
+        // Emit confirmation to the reader
         socket.emit("marked_read", {
           messageId: message._id,
           readAt: message.readAt,
         });
-
-        console.log(
-          `✅ Message ${messageId} marked as read by ${socket.userId}`
-        );
       } catch (error) {
         console.error("Error handling mark_read:", error);
         socket.emit("error", {
@@ -175,10 +131,6 @@ export const initializeChatNamespace = (io) => {
         socket.emit("all_marked_read", {
           conversationId,
         });
-
-        console.log(
-          `✅ All messages in conversation ${conversationId} marked as read by ${socket.userId}`
-        );
       } catch (error) {
         console.error("Error handling mark_all_read:", error);
         socket.emit("error", {
@@ -200,8 +152,6 @@ export const initializeChatNamespace = (io) => {
         socket.emit("unread_count", {
           count: unreadCount,
         });
-
-        console.log(`📊 Unread count for ${socket.userId}: ${unreadCount}`);
       } catch (error) {
         console.error("Error getting unread count:", error);
         socket.emit("error", {
@@ -209,14 +159,6 @@ export const initializeChatNamespace = (io) => {
           error: error.message,
         });
       }
-    });
-
-    // Handle disconnect
-    socket.on("disconnect", () => {
-      console.log(
-        `❌ User disconnected from chat: ${socket.userId} (${socket.userRole})`
-      );
-      chatService.removeUserSocket(socket.userId);
     });
 
     // Handle error
@@ -229,5 +171,3 @@ export const initializeChatNamespace = (io) => {
 
   return chatNamespace;
 };
-
-export default initializeChatNamespace;

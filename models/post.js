@@ -8,7 +8,6 @@ const postSchema = new Schema(
       type: Schema.Types.ObjectId,
       ref: "Educator",
       required: true,
-      index: true,
     },
     subjects: {
       type: [
@@ -67,5 +66,6 @@ const postSchema = new Schema(
 postSchema.index({ specializations: 1 });
 postSchema.index({ subjects: 1 });
 postSchema.index({ title: "text", description: "text" });
+postSchema.index({ educatorId: 1, createdAt: -1 });
 
 export default mongoose.model("Post", postSchema);

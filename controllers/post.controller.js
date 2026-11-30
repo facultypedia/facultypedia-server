@@ -49,7 +49,7 @@ export const createPost = async (req, res) => {
     const uniqueSubjects = [...new Set(normalizedSubjects)];
     const uniqueSpecializations = [...new Set(specializations)];
 
-    const educator = await Educator.findById(educatorId);
+    const educator = await Educator.findById(educatorId).select("status").lean();
 
     if (!educator || educator.status !== "active") {
       return res.status(404).json({
@@ -129,12 +129,16 @@ export const getAllPosts = async (req, res) => {
     }
 
     // Only show posts from active (non-disabled) educators
-    const activeEducatorIds = await Educator.find({ status: "active" }).distinct("_id");
     if (educatorId) {
-      const isActive = activeEducatorIds.some((id) => id.toString() === String(educatorId));
-      filter.educatorId = isActive ? educatorId : { $in: [] };
+      const educatorIsActive =
+        typeof educatorId === "string" &&
+        /^[0-9a-f]{24}$/.test(educatorId) &&
+        Boolean(await Educator.exists({ _id: educatorId, status: "active" }));
+      filter.educatorId = educatorIsActive ? educatorId : { $in: [] };
     } else {
-      filter.educatorId = { $in: activeEducatorIds };
+      filter.educatorId = {
+        $in: await Educator.find({ status: "active" }).distinct("_id"),
+      };
     }
 
     if (andConditions.length > 0) {
@@ -150,13 +154,14 @@ export const getAllPosts = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "asc" ? 1 : -1;
 
-    const posts = await Post.find(filter)
-      .populate("educatorId", "fullName username slug profilePicture")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalPosts = await Post.countDocuments(filter);
+    const [posts, totalPosts] = await Promise.all([
+      Post.find(filter)
+        .populate("educatorId", "fullName username slug profilePicture")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Post.countDocuments(filter),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -227,12 +232,13 @@ export const getPostsByEducator = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const posts = await Post.find({ educatorId })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalPosts = await Post.countDocuments({ educatorId });
+    const [posts, totalPosts] = await Promise.all([
+      Post.find({ educatorId })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Post.countDocuments({ educatorId }),
+    ]);
 
     res.status(200).json({
       success: true,

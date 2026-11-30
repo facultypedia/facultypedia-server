@@ -1,5 +1,18 @@
 import mongoose from "mongoose";
 
+const isOneToOneType = (value) => value === "one-to-one" || value === "OTO";
+
+// One-to-One courses are scheduled individually with each student, so they
+// have no fixed start date. Every other course type still requires one.
+function isStartDateRequired() {
+  // Update validators run with the Query as `this`; read the type from the update.
+  if (this && typeof this.getUpdate === "function") {
+    const update = this.getUpdate() || {};
+    return !isOneToOneType(update.$set?.courseType ?? update.courseType);
+  }
+  return !isOneToOneType(this?.courseType);
+}
+
 const courseSchema = new mongoose.Schema({
   title: {
     type: String,
@@ -90,7 +103,7 @@ const courseSchema = new mongoose.Schema({
   },
   startDate: {
     type: Date,
-    required: true,
+    required: isStartDateRequired,
   },
   endDate: {
     type: Date,

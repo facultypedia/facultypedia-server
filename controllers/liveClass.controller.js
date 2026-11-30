@@ -146,12 +146,16 @@ export const getAllLiveClasses = async (req, res) => {
       };
 
     // Only show content from active (non-disabled) educators
-    const activeEducatorIds = await Educator.find({ status: "active" }).distinct("_id");
     if (educatorID) {
-      const isActive = activeEducatorIds.some((id) => id.toString() === String(educatorID));
-      filter.educatorID = isActive ? educatorID : { $in: [] };
+      const educatorIsActive =
+        typeof educatorID === "string" &&
+        /^[0-9a-f]{24}$/.test(educatorID) &&
+        Boolean(await Educator.exists({ _id: educatorID, status: "active" }));
+      filter.educatorID = educatorIsActive ? educatorID : { $in: [] };
     } else {
-      filter.educatorID = { $in: activeEducatorIds };
+      filter.educatorID = {
+        $in: await Educator.find({ status: "active" }).distinct("_id"),
+      };
     }
     if (isCourseSpecific !== undefined)
       filter.isCourseSpecific = isCourseSpecific === "true";
@@ -172,15 +176,17 @@ export const getAllLiveClasses = async (req, res) => {
       filter.classTiming = { $gte: now };
     }
 
-    const totalLiveClasses = await LiveClass.countDocuments(filter);
-    const liveClasses = await LiveClass.find(filter)
-      .populate("educatorID", "fullName username firstName lastName email")
-      .populate("assignInCourse", "name")
-      .populate("enrolledStudents.studentId", "name email")
-      .sort({ classTiming: 1 })
-      .skip(skip)
-      .limit(limitNum)
-      .exec();
+    const [totalLiveClasses, liveClasses] = await Promise.all([
+      LiveClass.countDocuments(filter),
+      LiveClass.find(filter)
+        .populate("educatorID", "fullName username firstName lastName email")
+        .populate("assignInCourse", "name")
+        .populate("enrolledStudents.studentId", "name email")
+        .sort({ classTiming: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .exec(),
+    ]);
 
     const totalPages = Math.ceil(totalLiveClasses / limitNum);
 
@@ -246,38 +252,6 @@ export const getLiveClassBySlug = async (req, res) => {
     const { slug } = req.params;
 
     const liveClass = await LiveClass.findOne({ slug })
-      .populate("educatorID", "fullName username firstName lastName email")
-      .populate("assignInCourse", "name")
-      .populate("enrolledStudents.studentId", "name email");
-
-    if (!liveClass) {
-      return res.status(404).json({
-        success: false,
-        message: "Live class not found",
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      message: "Live class retrieved successfully",
-      data: liveClass,
-    });
-  } catch (error) {
-    console.error("Error fetching live class:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error fetching live class",
-      error: error.message,
-    });
-  }
-};
-
-// Get live class by liveClassID
-export const getLiveClassByLiveClassID = async (req, res) => {
-  try {
-    const { liveClassID } = req.params;
-
-    const liveClass = await LiveClass.findByLiveClassID(liveClassID)
       .populate("educatorID", "fullName username firstName lastName email")
       .populate("assignInCourse", "name")
       .populate("enrolledStudents.studentId", "name email");
@@ -390,18 +364,20 @@ export const getLiveClassesByEducator = async (req, res) => {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit)));
     const skip = (pageNum - 1) * limitNum;
 
-    const totalLiveClasses = await LiveClass.countDocuments({
-      educatorID,
-      isActive: true,
-    });
-    const liveClasses = await LiveClass.find({ educatorID, isActive: true })
-      .populate("educatorID", "fullName username firstName lastName email")
-      .populate("assignInCourse", "name")
-      .populate("enrolledStudents.studentId", "name email")
-      .sort({ classTiming: 1 })
-      .skip(skip)
-      .limit(limitNum)
-      .exec();
+    const [totalLiveClasses, liveClasses] = await Promise.all([
+      LiveClass.countDocuments({
+        educatorID,
+        isActive: true,
+      }),
+      LiveClass.find({ educatorID, isActive: true })
+        .populate("educatorID", "fullName username firstName lastName email")
+        .populate("assignInCourse", "name")
+        .populate("enrolledStudents.studentId", "name email")
+        .sort({ classTiming: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .exec(),
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -583,14 +559,16 @@ export const getUpcomingLiveClasses = async (req, res) => {
         normalizeSpecificationFilter(specification);
     if (subject) filter.subject = normalizeSubjectFilter(subject);
 
-    const totalLiveClasses = await LiveClass.countDocuments(filter);
-    const liveClasses = await LiveClass.find(filter)
-      .populate("educatorID", "fullName username firstName lastName email")
-      .populate("assignInCourse", "name")
-      .sort({ classTiming: 1 })
-      .skip(skip)
-      .limit(limitNum)
-      .exec();
+    const [totalLiveClasses, liveClasses] = await Promise.all([
+      LiveClass.countDocuments(filter),
+      LiveClass.find(filter)
+        .populate("educatorID", "fullName username firstName lastName email")
+        .populate("assignInCourse", "name")
+        .sort({ classTiming: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .exec(),
+    ]);
 
     return res.status(200).json({
       success: true,

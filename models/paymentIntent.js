@@ -89,5 +89,7 @@ const paymentIntentSchema = new mongoose.Schema(
 
 paymentIntentSchema.index({ productId: 1, productType: 1 });
 paymentIntentSchema.index({ createdAt: -1 });
+paymentIntentSchema.index({ status: 1, createdAt: -1 });
+paymentIntentSchema.index({ "productSnapshot.educator": 1, createdAt: -1 });
 
 export default mongoose.model("PaymentIntent", paymentIntentSchema);

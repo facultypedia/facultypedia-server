@@ -361,11 +361,6 @@ studentSchema.pre('save', function(next) {
     next();
 });
 
-// Static method to find active students
-studentSchema.statics.findActive = function() {
-    return this.find({ isActive: true });
-};
-
 // Static method to find students by specialization
 studentSchema.statics.findBySpecialization = function(specialization) {
     return this.find({ specialization, isActive: true });
@@ -374,14 +369,6 @@ studentSchema.statics.findBySpecialization = function(specialization) {
 // Static method to find students by class
 studentSchema.statics.findByClass = function(className) {
     return this.find({ class: className, isActive: true });
-};
-
-// Static method to find students following a specific educator
-studentSchema.statics.findFollowersOf = function(educatorId) {
-    return this.find({ 
-        'followingEducators.educatorId': educatorId,
-        isActive: true 
-    });
 };
 
 // Method to add course enrollment
@@ -415,21 +402,6 @@ studentSchema.methods.unfollowEducator = function(educatorId) {
     this.followingEducators = this.followingEducators.filter(follow => 
         follow.educatorId.toString() !== educatorId.toString()
     );
-    
-    return this.save();
-};
-
-// Method to add test result
-studentSchema.methods.addTestResult = function(testData) {
-    this.tests.push(testData);
-    this.results.push(testData);
-    
-    // Update progress
-    this.progress.testsTaken += 1;
-    
-    // Calculate new average score
-    const totalScore = this.results.reduce((sum, result) => sum + result.percentage, 0);
-    this.progress.avgScore = totalScore / this.results.length;
     
     return this.save();
 };

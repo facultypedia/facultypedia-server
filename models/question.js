@@ -127,6 +127,7 @@ questionSchema.index({ class: 1 });
 questionSchema.index({ difficulty: 1 });
 questionSchema.index({ questionType: 1 });
 questionSchema.index({ tags: 1 });
+questionSchema.index({ educatorId: 1, isActive: 1, createdAt: -1 });
 
 // Pre-save: generate slug if not provided
 questionSchema.pre("save", function (next) {

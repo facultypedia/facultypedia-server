@@ -30,6 +30,7 @@ import resultRoutes from "./routes/result.route.js";
 import progressRoutes from "./routes/progress.route.js";
 import reviewRoutes from "./routes/review.route.js";
 import shareRoutes from "./routes/share.route.js";
+import demoRequestRoutes from "./routes/demoRequest.route.js";
 import connectDB from "./util/DBConnect.js";
 import initializeNotificationSocket from "./sockets/notification.socket.js";
 import { initializeChatNamespace } from "./sockets/chat.socket.js";
@@ -43,6 +44,13 @@ if (!fs.existsSync(uploadsDir)) {
 
 const APP = express();
 const server = createServer(APP);
+
+// When deployed behind a reverse proxy / load balancer, set TRUST_PROXY
+// (e.g. "1" for one proxy hop) so rate limiters see the real client IP.
+if (process.env.TRUST_PROXY) {
+  const trustProxy = process.env.TRUST_PROXY.trim();
+  APP.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+}
 
 // Initialize CORS allow-list for REST + Socket.IO
 const normalizeOrigin = (origin = "") =>
@@ -101,7 +109,7 @@ const io = new Server(server, {
   cors: {
     origin: corsOriginHandler,
     credentials: true,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    methods: corsOptions.methods,
   },
 });
 
@@ -118,7 +126,6 @@ initializeStudentEducatorQueryNamespace(io);
 APP.use(
   cors(corsOptions)
 );
-APP.options(/.*/, cors(corsOptions));
 APP.use(
   express.json({
     verify: (req, _res, buf) => {
@@ -154,6 +161,7 @@ APP.use("/api/upload", uploadRoutes);
 APP.use("/api/notifications", notificationRoutes);
 APP.use("/api/progress", progressRoutes);
 APP.use("/api/reviews", reviewRoutes);
+APP.use("/api/demo-requests", demoRequestRoutes);
 APP.use("/api", shareRoutes);
 
 APP.use((err, _req, res, next) => {
@@ -200,6 +208,5 @@ APP.get("/", (req, res) => {
 server.listen(PORT, () => {
   console.log(`Server started on http://localhost:${PORT}`);
   console.log(`WebSocket server ready at ws://localhost:${PORT}`);
-  // console.log("CORS allowed origins:", Array.from(allowedOrigins));
   connectDB();
 });

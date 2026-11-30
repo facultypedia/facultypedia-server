@@ -12,6 +12,7 @@ import {
   createFundAccount,
 } from "../services/razorpay.service.js";
 import { sendBankDetailsUpdatedEmail } from "../util/email.js";
+import { escapeRegex } from "../util/regex.js";
 
 const maskAccountInEducator = (educator) => {
   if (!educator) return educator;
@@ -73,9 +74,9 @@ export const getAllEducators = async (req, res) => {
 
     if (search) {
       filter.$or = [
-        { fullName: { $regex: search, $options: "i" } },
-        { username: { $regex: search, $options: "i" } },
-        { email: { $regex: search, $options: "i" } },
+        { fullName: { $regex: escapeRegex(search), $options: "i" } },
+        { username: { $regex: escapeRegex(search), $options: "i" } },
+        { email: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
@@ -86,21 +87,21 @@ export const getAllEducators = async (req, res) => {
     const sort = {};
     sort[sortBy] = sortOrder === "asc" ? 1 : -1;
 
-    // Get educators with population
-    const educators = await Educator.find(filter)
-      .select("-password")
-      .populate("followers", "fullName email")
-      .populate("courses", "title slug")
-      .populate("webinars", "title slug timing")
-      .populate("testSeries", "title slug")
-      .populate("tests", "title")
-      .populate("questions", "question")
-      .sort(sort)
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    // Get total count for pagination
-    const totalEducators = await Educator.countDocuments(filter);
+    // Get educators with population, plus total count for pagination
+    const [educators, totalEducators] = await Promise.all([
+      Educator.find(filter)
+        .select("-password")
+        .populate("followers", "fullName email")
+        .populate("courses", "title slug")
+        .populate("webinars", "title slug timing")
+        .populate("testSeries", "title slug")
+        .populate("tests", "title")
+        .populate("questions", "question")
+        .sort(sort)
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments(filter),
+    ]);
     const totalPages = Math.ceil(totalEducators / parseInt(limit));
 
     res.status(200).json({
@@ -356,16 +357,17 @@ export const getEducatorsBySpecialization = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const educators = await Educator.findBySpecialization(specialization)
-      .select("-password")
-      .sort({ "rating.average": -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalEducators = await Educator.countDocuments({
-      specialization: specialization,
-      status: "active",
-    });
+    const [educators, totalEducators] = await Promise.all([
+      Educator.findBySpecialization(specialization)
+        .select("-password")
+        .sort({ "rating.average": -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments({
+        specialization: specialization,
+        status: "active",
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -397,16 +399,17 @@ export const getEducatorsBySubject = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const educators = await Educator.findBySubject(subject)
-      .select("-password")
-      .sort({ "rating.average": -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalEducators = await Educator.countDocuments({
-      subject: subject,
-      status: "active",
-    });
+    const [educators, totalEducators] = await Promise.all([
+      Educator.findBySubject(subject)
+        .select("-password")
+        .sort({ "rating.average": -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments({
+        subject: subject,
+        status: "active",
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -438,16 +441,17 @@ export const getEducatorsByClass = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const educators = await Educator.findByClass(className)
-      .select("-password")
-      .sort({ "rating.average": -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalEducators = await Educator.countDocuments({
-      class: className,
-      status: "active",
-    });
+    const [educators, totalEducators] = await Promise.all([
+      Educator.findByClass(className)
+        .select("-password")
+        .sort({ "rating.average": -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments({
+        class: className,
+        status: "active",
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -479,15 +483,16 @@ export const getEducatorsByRating = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const educators = await Educator.findByMinRating(parseFloat(minRating))
-      .select("-password")
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalEducators = await Educator.countDocuments({
-      "rating.average": { $gte: parseFloat(minRating) },
-      status: "active",
-    });
+    const [educators, totalEducators] = await Promise.all([
+      Educator.findByMinRating(parseFloat(minRating))
+        .select("-password")
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments({
+        "rating.average": { $gte: parseFloat(minRating) },
+        status: "active",
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -526,25 +531,26 @@ export const searchEducators = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const educators = await Educator.find({
-      $or: [
-        { fullName: { $regex: query, $options: "i" } },
-        { username: { $regex: query, $options: "i" } },
-      ],
-      status: "active",
-    })
-      .select("-password")
-      .sort({ "rating.average": -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const totalEducators = await Educator.countDocuments({
-      $or: [
-        { fullName: { $regex: query, $options: "i" } },
-        { username: { $regex: query, $options: "i" } },
-      ],
-      status: "active",
-    });
+    const [educators, totalEducators] = await Promise.all([
+      Educator.find({
+        $or: [
+          { fullName: { $regex: escapeRegex(query), $options: "i" } },
+          { username: { $regex: escapeRegex(query), $options: "i" } },
+        ],
+        status: "active",
+      })
+        .select("-password")
+        .sort({ "rating.average": -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Educator.countDocuments({
+        $or: [
+          { fullName: { $regex: escapeRegex(query), $options: "i" } },
+          { username: { $regex: escapeRegex(query), $options: "i" } },
+        ],
+        status: "active",
+      }),
+    ]);
 
     res.status(200).json({
       success: true,
@@ -936,12 +942,16 @@ export const getEducatorStatistics = async (req, res) => {
     const { id } = req.params;
 
     const educator = await Educator.findById(id)
-      .select("-password")
-      .populate("courses")
-      .populate("webinars")
-      .populate("testSeries")
-      .populate("tests")
-      .populate("questions");
+      .select(
+        "courses webinars testSeries tests questions followers rating revenue yoe"
+      )
+      .populate([
+        { path: "courses", select: "_id" },
+        { path: "webinars", select: "_id" },
+        { path: "testSeries", select: "_id" },
+        { path: "tests", select: "_id" },
+        { path: "questions", select: "_id" },
+      ]);
 
     if (!educator) {
       return res.status(404).json({

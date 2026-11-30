@@ -164,15 +164,18 @@ export const getAllPayouts = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const payouts = await Payout.find(filter)
-      .populate({
-        path: "educatorId",
-        select: "fullName email",
-        options: { lean: false },
-      })
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(parseInt(limit));
+    const [payouts, total] = await Promise.all([
+      Payout.find(filter)
+        .populate({
+          path: "educatorId",
+          select: "fullName email",
+          options: { lean: false },
+        })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Payout.countDocuments(filter),
+    ]);
 
     // Handle null educatorIds gracefully
     const payoutsWithEducator = payouts.map((payout) => {
@@ -188,8 +191,6 @@ export const getAllPayouts = async (req, res) => {
       }
       return payout;
     });
-
-    const total = await Payout.countDocuments(filter);
 
     res.status(200).json({
       success: true,
@@ -273,9 +274,9 @@ export const getMonthlySalesSummary = async (req, res) => {
     const monthlySales = Array.from(summaryMap.values());
 
     // Get total unique combinations for pagination (excluding null educatorIds)
-    const allPayouts = await Payout.find(filter).select(
-      "educatorId month year"
-    );
+    const allPayouts = await Payout.find(filter)
+      .select("educatorId month year")
+      .lean();
     const uniqueKeys = new Set(
       allPayouts
         .filter((p) => p.educatorId) // Filter out null educatorIds

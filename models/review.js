@@ -8,13 +8,11 @@ const reviewSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "Educator",
       required: true,
-      index: true,
     },
     student: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Student",
       required: true,
-      index: true,
     },
     studentName: {
       type: String,
@@ -25,12 +23,10 @@ const reviewSchema = new mongoose.Schema(
       type: String,
       enum: REVIEWABLE_TYPES,
       required: true,
-      index: true,
     },
     itemId: {
       type: mongoose.Schema.Types.ObjectId,
       required: true,
-      index: true,
     },
     rating: {
       type: Number,
@@ -50,5 +46,6 @@ const reviewSchema = new mongoose.Schema(
 
 reviewSchema.index({ student: 1, itemType: 1, itemId: 1 }, { unique: true });
 reviewSchema.index({ educator: 1, createdAt: -1 });
+reviewSchema.index({ itemId: 1, itemType: 1, createdAt: -1 });
 
 export default mongoose.model("Review", reviewSchema);

@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
-import crypto from "crypto";
 
 // npm run seed:admin to create super admin
 const adminSchema = new mongoose.Schema(
@@ -124,69 +123,6 @@ adminSchema.methods.comparePassword = async function (candidatePassword) {
   } catch (error) {
     throw new Error("Password comparison failed");
   }
-};
-
-// Method to hash refresh token
-adminSchema.methods.hashRefreshToken = function (token) {
-  return crypto.createHash("sha256").update(token).digest("hex");
-};
-
-// Method to add refresh token
-adminSchema.methods.addRefreshToken = async function (token, expiresAt) {
-  const hashedToken = this.hashRefreshToken(token);
-
-  this.refreshTokens.push({
-    token: hashedToken,
-    expiresAt,
-    createdAt: new Date(),
-  });
-
-  // Keep only the last 5 tokens
-  if (this.refreshTokens.length > 5) {
-    this.refreshTokens = this.refreshTokens.slice(-5);
-  }
-
-  await this.save();
-};
-
-// Method to remove refresh token
-adminSchema.methods.removeRefreshToken = async function (token) {
-  const hashedToken = this.hashRefreshToken(token);
-
-  this.refreshTokens = this.refreshTokens.filter(
-    (rt) => rt.token !== hashedToken
-  );
-
-  await this.save();
-};
-
-// Method to validate refresh token
-adminSchema.methods.validateRefreshToken = function (token) {
-  const hashedToken = this.hashRefreshToken(token);
-
-  return this.refreshTokens.some(
-    (rt) => rt.token === hashedToken && rt.expiresAt > new Date()
-  );
-};
-
-// Method to clean expired tokens
-adminSchema.methods.cleanExpiredTokens = async function () {
-  const now = new Date();
-  this.refreshTokens = this.refreshTokens.filter((rt) => rt.expiresAt > now);
-
-  if (this.isModified("refreshTokens")) {
-    await this.save();
-  }
-};
-
-// Static method to find active admins
-adminSchema.statics.findActiveAdmins = function () {
-  return this.find({ status: "active" });
-};
-
-// Static method to find super admin
-adminSchema.statics.findSuperAdmin = function () {
-  return this.findOne({ isSuperAdmin: true, status: "active" });
 };
 
 const Admin = mongoose.model("Admin", adminSchema);

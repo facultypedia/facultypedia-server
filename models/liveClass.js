@@ -170,6 +170,10 @@ const liveClassSchema = new mongoose.Schema(
   }
 );
 
+// Indexes
+liveClassSchema.index({ isActive: 1, isCompleted: 1, classTiming: 1 });
+liveClassSchema.index({ educatorID: 1, isActive: 1, classTiming: 1 });
+
 // Pre-save middleware to update the updatedAt field and auto-generate liveClassID
 liveClassSchema.pre("save", function (next) {
   this.updatedAt = Date.now();
@@ -191,57 +195,6 @@ liveClassSchema.methods.generateSlug = function () {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
   return `${baseSlug}-${Date.now()}`;
-};
-
-// Static method to find live classes by educator
-liveClassSchema.statics.findByEducator = function (educatorId) {
-  return this.find({ educatorID: educatorId, isActive: true });
-};
-
-// Static method to find live classes by subject
-liveClassSchema.statics.findBySubject = function (subject) {
-  if (!subject) {
-    return this.find({ isActive: true });
-  }
-
-  const subjects = Array.isArray(subject) ? subject : [subject];
-  return this.find({ subject: { $in: subjects }, isActive: true });
-};
-
-// Static method to find live classes by specification
-liveClassSchema.statics.findBySpecification = function (specification) {
-  if (!specification) {
-    return this.find({ isActive: true });
-  }
-
-  const specs = Array.isArray(specification) ? specification : [specification];
-  return this.find({ liveClassSpecification: { $in: specs }, isActive: true });
-};
-
-// Static method to find live classes by class
-liveClassSchema.statics.findByClass = function (className) {
-  return this.find({
-    class: { $in: Array.isArray(className) ? className : [className] },
-    isActive: true,
-  });
-};
-
-// Static method to find upcoming live classes
-liveClassSchema.statics.findUpcoming = function () {
-  return this.find({
-    classTiming: { $gt: new Date() },
-    isActive: true,
-    isCompleted: false,
-  }).sort({ classTiming: 1 });
-};
-
-// Static method to find course-specific live classes
-liveClassSchema.statics.findCourseSpecific = function (courseId) {
-  return this.find({
-    isCourseSpecific: true,
-    assignInCourse: courseId,
-    isActive: true,
-  });
 };
 
 // Virtual to get available seats

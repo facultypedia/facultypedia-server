@@ -23,10 +23,7 @@ export const sendPasswordResetEmail = async ({ to, otp, userType }) => {
 
 export const sendEmailVerificationOtp = async ({ to, otp, userType }) => {
   checkResendConfigured();
-  console.log(`[Email] Sending verification OTP to ${to} (${userType})`);
-  const result = await resendService.sendEmailVerificationOtp({ to, otp, userType });
-  console.log(`[Email] Resend success for ${to}:`, result);
-  return result;
+  return resendService.sendEmailVerificationOtp({ to, otp, userType });
 };
 
 export const sendInvoiceEmail = async ({ to, payout, educator, pdfBuffer }) => {
@@ -39,8 +36,7 @@ export const sendBankDetailsUpdatedEmail = async ({ to, educator }) => {
   return resendService.sendBankDetailsUpdatedNotification({ to, educator });
 };
 
-// Generic email sender
-export const sendEmail = async (options) => {
+export const sendDemoRequestNotificationEmail = async ({ to, details }) => {
   checkResendConfigured();
-  return resendService.sendEmail(options);
+  return resendService.sendDemoRequestNotification({ to, details });
 };

@@ -5,6 +5,7 @@ import Educator from "../models/educator.js";
 import notificationService from "../services/notification.service.js";
 import { getVimeoStatus, uploadVideoAndResolve } from "../util/vimeo.js";
 import { generateUniqueSlug } from "../util/slugHelper.js";
+import { escapeRegex } from "../util/regex.js";
 
 // ==================== CRUD Operations ====================
 
@@ -47,12 +48,13 @@ export const createCourse = async (req, res) => {
       videoTitle,
     } = req.body;
 
-    // Validate date logic
-    const start = new Date(startDate);
+    // Validate date logic. One-to-One courses have no fixed start date.
+    const hasStartDate = Boolean(startDate);
+    const start = hasStartDate ? new Date(startDate) : null;
     const end = new Date(endDate);
     const valid = new Date(validDate);
 
-    if (start >= end) {
+    if (start && start >= end) {
       return res.status(400).json({
         message: "End date must be after start date",
       });
@@ -76,7 +78,7 @@ export const createCourse = async (req, res) => {
       discount: discount || 0,
       image,
       courseThumbnail,
-      startDate,
+      ...(hasStartDate && { startDate }),
       endDate,
       courseDuration,
       validDate,
@@ -286,6 +288,8 @@ export const getAllCourses = async (req, res) => {
       query.$or = [
         { startDate: { $gt: now } },
         { startDate: { $lte: now }, endDate: { $gte: now } },
+        // One-to-One courses may have no start date; list them until they end.
+        { startDate: null, endDate: { $gte: now } },
       ];
     }
 
@@ -333,21 +337,22 @@ export const getAllCourses = async (req, res) => {
     // Search functionality
     if (search) {
       query.$or = [
-        { title: { $regex: search, $options: "i" } },
-        { description: { $regex: search, $options: "i" } },
+        { title: { $regex: escapeRegex(search), $options: "i" } },
+        { description: { $regex: escapeRegex(search), $options: "i" } },
       ];
     }
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
     const sortOptions = { [sortBy]: sortOrder === "asc" ? 1 : -1 };
 
-    const courses = await Course.find(query)
-      .populate("educatorID", "fullName username email profilePicture")
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await Course.countDocuments(query);
+    const [courses, total] = await Promise.all([
+      Course.find(query)
+        .populate("educatorID", "fullName username email profilePicture")
+        .sort(sortOptions)
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Course.countDocuments(query),
+    ]);
 
     res.status(200).json({
       courses,
@@ -462,18 +467,39 @@ export const updateCourse = async (req, res) => {
     const { id } = req.params;
     const updateData = req.body;
 
-    // Validate date logic if dates are being updated
-    if (updateData.startDate || updateData.endDate || updateData.validDate) {
+    // An empty start date never clears the stored value (One-to-One courses
+    // simply omit it; existing records keep theirs for backward compatibility).
+    if ("startDate" in updateData && !updateData.startDate) {
+      delete updateData.startDate;
+    }
+
+    // Validate date logic if dates or the course type are being updated
+    if (
+      updateData.startDate ||
+      updateData.endDate ||
+      updateData.validDate ||
+      updateData.courseType
+    ) {
       const course = await Course.findById(id);
       if (!course) {
         return res.status(404).json({ message: "Course not found" });
       }
 
-      const start = new Date(updateData.startDate || course.startDate);
+      const nextType = updateData.courseType || course.courseType;
+      const isOneToOne = nextType === "one-to-one" || nextType === "OTO";
+      const startValue = updateData.startDate || course.startDate;
+
+      if (!isOneToOne && !startValue) {
+        return res.status(400).json({
+          message: "Start date is required for One-to-All courses",
+        });
+      }
+
+      const start = startValue ? new Date(startValue) : null;
       const end = new Date(updateData.endDate || course.endDate);
       const valid = new Date(updateData.validDate || course.validDate);
 
-      if (start >= end) {
+      if (start && start >= end) {
         return res.status(400).json({
           message: "End date must be after start date",
         });
@@ -558,16 +584,17 @@ export const getCoursesByEducator = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findByEducator(educatorId)
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ createdAt: -1 });
-
-    const total = await Course.countDocuments({
-      educatorID: educatorId,
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findByEducator(educatorId)
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ createdAt: -1 }),
+      Course.countDocuments({
+        educatorID: educatorId,
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -596,17 +623,18 @@ export const getCoursesBySpecialization = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findBySpecialization(specialization)
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await Course.countDocuments({
-      specialization: specialization,
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findBySpecialization(specialization)
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      Course.countDocuments({
+        specialization: specialization,
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -635,17 +663,18 @@ export const getCoursesBySubject = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findBySubject(subject)
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await Course.countDocuments({
-      subject: subject,
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findBySubject(subject)
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      Course.countDocuments({
+        subject: subject,
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -674,17 +703,18 @@ export const getCoursesByClass = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findByClass(className)
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await Course.countDocuments({
-      class: className,
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findByClass(className)
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      Course.countDocuments({
+        class: className,
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -713,17 +743,18 @@ export const getCoursesByRating = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findByMinRating(parseFloat(minRating))
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
-    const total = await Course.countDocuments({
-      rating: { $gte: parseFloat(minRating) },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findByMinRating(parseFloat(minRating))
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      Course.countDocuments({
+        rating: { $gte: parseFloat(minRating) },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -752,21 +783,22 @@ export const getCoursesByDateRange = async (req, res) => {
 
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findByDateRange(
-      new Date(startDate),
-      new Date(endDate)
-    )
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ startDate: 1 });
-
-    const total = await Course.countDocuments({
-      startDate: { $gte: new Date(startDate) },
-      endDate: { $lte: new Date(endDate) },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findByDateRange(
+        new Date(startDate),
+        new Date(endDate)
+      )
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ startDate: 1 }),
+      Course.countDocuments({
+        startDate: { $gte: new Date(startDate) },
+        endDate: { $lte: new Date(endDate) },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -788,19 +820,20 @@ export const getOngoingCourses = async (req, res) => {
     const { page = 1, limit = 10 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findOngoing()
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit))
-      .sort({ rating: -1 });
-
     const now = new Date();
-    const total = await Course.countDocuments({
-      startDate: { $lte: now },
-      endDate: { $gte: now },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findOngoing()
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit))
+        .sort({ rating: -1 }),
+      Course.countDocuments({
+        startDate: { $lte: now },
+        endDate: { $gte: now },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -822,16 +855,17 @@ export const getUpcomingCourses = async (req, res) => {
     const { page = 1, limit = 10 } = req.query;
     const skip = (parseInt(page) - 1) * parseInt(limit);
 
-    const courses = await Course.findUpcoming()
-      .populate("educatorID", "fullName username")
-      .skip(skip)
-      .limit(parseInt(limit));
-
-    const total = await Course.countDocuments({
-      startDate: { $gt: new Date() },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [courses, total] = await Promise.all([
+      Course.findUpcoming()
+        .populate("educatorID", "fullName username")
+        .skip(skip)
+        .limit(parseInt(limit)),
+      Course.countDocuments({
+        startDate: { $gt: new Date() },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+    ]);
 
     res.status(200).json({
       courses,
@@ -1346,80 +1380,92 @@ export const getCourseStatistics = async (req, res) => {
 // Get overall platform statistics
 export const getOverallStatistics = async (req, res) => {
   try {
-    const totalCourses = await Course.countDocuments({
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
     const now = new Date();
 
-    const ongoingCourses = await Course.countDocuments({
-      startDate: { $lte: now },
-      endDate: { $gte: now },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+    const [
+      totalCourses,
+      ongoingCourses,
+      upcomingCourses,
+      completedCourses,
+      specializationStats,
+      subjectStats,
+      topRatedCourses,
+      mostEnrolledCourses,
+    ] = await Promise.all([
+      Course.countDocuments({
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
 
-    const upcomingCourses = await Course.countDocuments({
-      startDate: { $gt: now },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+      Course.countDocuments({
+        startDate: { $lte: now },
+        endDate: { $gte: now },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
 
-    const completedCourses = await Course.countDocuments({
-      endDate: { $lt: now },
-      isActive: true,
-      status: { $ne: "deleted" },
-    });
+      Course.countDocuments({
+        startDate: { $gt: now },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
 
-    // Statistics by specialization
-    const specializationStats = await Course.aggregate([
-      { $match: { isActive: true, status: { $ne: "deleted" } } },
-      { $unwind: "$specialization" },
-      {
-        $group: {
-          _id: "$specialization",
-          count: { $sum: 1 },
-          avgRating: { $avg: "$rating" },
-          totalEnrolled: { $sum: { $size: "$enrolledStudents" } },
+      Course.countDocuments({
+        endDate: { $lt: now },
+        isActive: true,
+        status: { $ne: "deleted" },
+      }),
+
+      // Statistics by specialization
+      Course.aggregate([
+        { $match: { isActive: true, status: { $ne: "deleted" } } },
+        { $unwind: "$specialization" },
+        {
+          $group: {
+            _id: "$specialization",
+            count: { $sum: 1 },
+            avgRating: { $avg: "$rating" },
+            totalEnrolled: { $sum: { $size: "$enrolledStudents" } },
+          },
         },
-      },
-    ]);
+      ]),
 
-    // Statistics by subject
-    const subjectStats = await Course.aggregate([
-      { $match: { isActive: true, status: { $ne: "deleted" } } },
-      { $unwind: "$subject" },
-      {
-        $group: {
-          _id: "$subject",
-          count: { $sum: 1 },
-          avgRating: { $avg: "$rating" },
+      // Statistics by subject
+      Course.aggregate([
+        { $match: { isActive: true, status: { $ne: "deleted" } } },
+        { $unwind: "$subject" },
+        {
+          $group: {
+            _id: "$subject",
+            count: { $sum: 1 },
+            avgRating: { $avg: "$rating" },
+          },
         },
-      },
-    ]);
+      ]),
 
-    // Top rated courses
-    const topRatedCourses = await Course.find({
-      isActive: true,
-      status: { $ne: "deleted" },
-    })
-      .sort({ rating: -1, ratingCount: -1 })
-      .limit(10)
-      .select("title rating ratingCount educatorID")
-      .populate("educatorID", "fullName username");
+      // Top rated courses
+      Course.find({
+        isActive: true,
+        status: { $ne: "deleted" },
+      })
+        .sort({ rating: -1, ratingCount: -1 })
+        .limit(10)
+        .select("title rating ratingCount educatorID")
+        .populate("educatorID", "fullName username"),
 
-    // Most enrolled courses
-    const mostEnrolledCourses = await Course.aggregate([
-      { $match: { isActive: true, status: { $ne: "deleted" } } },
-      {
-        $project: {
-          title: 1,
-          educatorID: 1,
-          enrolledCount: { $size: "$enrolledStudents" },
+      // Most enrolled courses
+      Course.aggregate([
+        { $match: { isActive: true, status: { $ne: "deleted" } } },
+        {
+          $project: {
+            title: 1,
+            educatorID: 1,
+            enrolledCount: { $size: "$enrolledStudents" },
+          },
         },
-      },
-      { $sort: { enrolledCount: -1 } },
-      { $limit: 10 },
+        { $sort: { enrolledCount: -1 } },
+        { $limit: 10 },
+      ]),
     ]);
 
     res.status(200).json({
